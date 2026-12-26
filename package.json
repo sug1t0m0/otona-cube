@@ -1,0 +1,47 @@
+{
+	"name": "otona-cube",
+	"version": "0.0.0",
+	"private": true,
+	"description": "3×3×3 キューブの状態表現とソルバーを TypeScript と Rust/Wasm で作り分け、同一条件で比較・検証する",
+	"license": "MIT",
+	"type": "module",
+	"packageManager": "pnpm@12.30.1",
+	"engines": {
+		"node": "^24.0.0 || >=26.0.0"
+	},
+	"scripts": {
+		"dev": "pnpm build:wasm && vite",
+		"build": "pnpm build:wasm && vite build",
+		"preview": "vite preview",
+		"build:wasm": "cargo fetch --locked && wasm-pack build crates/solver-wasm --target web --release --no-pack --out-dir ../../src/solvers/step6-wasm/pkg",
+		"typecheck": "tsc --build",
+		"lint": "pnpm lint:ts && pnpm lint:rust",
+		"lint:ts": "biome ci --error-on-warnings .",
+		"lint:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings",
+		"lint:deps": "depcruise --config .dependency-cruiser.mjs src",
+		"test": "pnpm test:ts && pnpm test:rust",
+		"test:ts": "vitest run",
+		"test:rust": "cargo test --workspace --locked",
+		"check": "pnpm build:wasm && pnpm typecheck && pnpm lint && pnpm lint:deps && pnpm test",
+		"format": "biome check --write . && cargo fmt --all"
+	},
+	"dependencies": {
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"three": "^0.188.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@tailwindcss/vite": "^4.3.5",
+		"@types/node": "^24.19.5",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"@types/three": "^0.188.0",
+		"@vitejs/plugin-react": "^6.4.0",
+		"dependency-cruiser": "^18.9.1",
+		"tailwindcss": "^4.3.5",
+		"typescript": "5.9.3",
+		"vite": "^8.4.6",
+		"vitest": "^5.1.2"
+	}
+}

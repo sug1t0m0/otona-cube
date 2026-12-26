@@ -1,0 +1,346 @@
+// 依存境界の規則。規範は ARCHITECTURE.md の 3.3（マトリクス）と 3.4（規則一覧）である。
+// 規則名の先頭に B-xx を付け、違反の出力から 3.4 の表を引けるようにする。
+
+/** @typedef {import("dependency-cruiser").IRegularForbiddenRuleType} Rule */
+/** @typedef {{ path?: string, pathNot?: string[] }} From */
+
+const TEST_FILE = "\\.test\\.tsx?$";
+const NON_TEST_FILE = "^(?!.*\\.test\\.tsx?$)";
+
+const DOMAIN = "^src/domain/";
+const SOLVERS_INDEX = "^src/solvers/index\\.ts$";
+const STEP = "^src/solvers/(step[^/]+)/";
+const STEP_ENTRY = "^src/solvers/step[^/]+/index\\.ts$";
+const OWN_STEP = "^src/solvers/$1/";
+const WASM_PKG = "^src/solvers/step6-wasm/pkg/";
+const BENCH = "^src/bench/";
+const WORKERS = "^src/workers/";
+const WORKERS_PUBLIC = "^src/workers/(protocol|client)\\.ts$";
+const RENDERER = "^src/renderer/";
+const VISION = "^src/vision/";
+const COMPUTE_AND_VISION = "^src/(domain|solvers|bench|workers|vision)/";
+const APP = "^src/app/";
+const BENCHMARK_LAB = "^src/app/benchmark-lab/";
+const SOLVER_SCANNER = "^src/app/solver-scanner/";
+
+// テストは、テスト対象のモジュールと同じ行の規則に従う（ARCHITECTURE.md 3.6）。
+const FROM_SOLVERS_INDEX = "^src/solvers/index(\\.test)?\\.ts$";
+const FROM_WORKERS_PUBLIC = "^src/workers/(protocol|client)(\\.test)?\\.ts$";
+
+const NPM = "(^|/)node_modules/";
+const THREE = "(^|/)node_modules/(@types/)?three/";
+const REACT = "(^|/)node_modules/(@types/)?react(-dom)?/";
+const VITEST = "(^|/)node_modules/vitest/";
+const TEST_PACKAGES = "(^|/)node_modules/(vitest|@vitest/[^/]+)/";
+const NPM_EXCEPT_THREE = "(^|/)node_modules/(?!\\.pnpm/|(@types/)?three/)";
+
+/**
+ * 禁止規則を 1 つ作る。
+ *
+ * @param {string} name
+ * @param {Rule["from"]} from
+ * @param {Rule["to"]} to
+ * @returns {Rule}
+ */
+const forbid = (name, from, to) => ({ name, severity: "error", from, to });
+
+/**
+ * `from` が import できる対象を `allowed` だけに限る。
+ * テストファイルには、vitest と Node.js 組み込みモジュールも許可する。
+ *
+ * @param {string} name
+ * @param {From} from
+ * @param {string[]} allowed
+ * @returns {Rule[]}
+ */
+const allowOnly = (name, { path, pathNot = [] }, allowed) => [
+	forbid(
+		name,
+		{ path, pathNot: [...pathNot, TEST_FILE] },
+		{ pathNot: allowed },
+	),
+	forbid(
+		`${name}-in-test`,
+		{ path, pathNot: [...pathNot, NON_TEST_FILE] },
+		{ pathNot: [...allowed, VITEST], dependencyTypesNot: ["core"] },
+	),
+];
+
+/**
+ * 指定した場所にモジュールを置くことを禁止する。
+ * 依存を持つもの、参照されるもの、孤立したものの 3 つで、すべての場合を検出する。
+ *
+ * @param {string} name
+ * @param {From} location
+ * @returns {Rule[]}
+ */
+const forbidLocation = (name, location) => [
+	forbid(`${name}-importing`, location, {}),
+	forbid(`${name}-imported`, {}, location),
+	forbid(`${name}-orphan`, { ...location, orphan: true }, {}),
+];
+
+/**
+ * 依存マトリクス（ARCHITECTURE.md 3.3）。1 要素が 1 行に対応する。
+ *
+ * @type {{ row: string, from: From, allowed: string[] }[]}
+ */
+const MATRIX = [
+	{ row: "domain", from: { path: DOMAIN }, allowed: [DOMAIN] },
+	{ row: "step", from: { path: STEP }, allowed: [DOMAIN, OWN_STEP] },
+	{
+		row: "solvers-index",
+		from: { path: FROM_SOLVERS_INDEX },
+		allowed: [DOMAIN, STEP_ENTRY, SOLVERS_INDEX],
+	},
+	{
+		row: "bench",
+		from: { path: BENCH },
+		allowed: [DOMAIN, SOLVERS_INDEX, STEP_ENTRY, BENCH],
+	},
+	{
+		row: "workers-internal",
+		from: { path: WORKERS, pathNot: [FROM_WORKERS_PUBLIC] },
+		allowed: [
+			DOMAIN,
+			SOLVERS_INDEX,
+			STEP_ENTRY,
+			BENCH,
+			"^src/workers/(?!client\\.ts$)",
+		],
+	},
+	{
+		// bench は型のみ許可する。その制限は B-52 が担う。
+		row: "workers-public",
+		from: { path: FROM_WORKERS_PUBLIC },
+		allowed: [DOMAIN, BENCH, WORKERS_PUBLIC],
+	},
+	{
+		row: "renderer",
+		from: { path: RENDERER },
+		allowed: [DOMAIN, RENDERER, THREE],
+	},
+	{ row: "vision", from: { path: VISION }, allowed: [DOMAIN, VISION] },
+	{
+		row: "app-shared",
+		from: { path: APP, pathNot: [BENCHMARK_LAB, SOLVER_SCANNER] },
+		allowed: [DOMAIN, WORKERS_PUBLIC, APP, NPM_EXCEPT_THREE],
+	},
+	{
+		row: "benchmark-lab",
+		from: { path: BENCHMARK_LAB },
+		allowed: [
+			DOMAIN,
+			WORKERS_PUBLIC,
+			"^src/app/(?!solver-scanner/)",
+			NPM_EXCEPT_THREE,
+		],
+	},
+	{
+		row: "solver-scanner",
+		from: { path: SOLVER_SCANNER },
+		allowed: [
+			DOMAIN,
+			WORKERS_PUBLIC,
+			RENDERER,
+			VISION,
+			"^src/app/(?!benchmark-lab/)",
+			NPM_EXCEPT_THREE,
+		],
+	},
+];
+
+/** @type {Rule[]} */
+const forbidden = [
+	...MATRIX.flatMap(({ row, from, allowed }) =>
+		allowOnly(`B-00-default-deny-${row}`, from, allowed),
+	),
+	// マトリクスのどのグループにも属さないモジュールと、app の外の JSX（ARCHITECTURE.md 2.2）。
+	...forbidLocation("B-00-ungrouped-module", {
+		path: "^src/[^/]+/",
+		pathNot: MATRIX.map(({ from }) => /** @type {string} */ (from.path)),
+	}),
+	...forbidLocation("B-00-jsx-outside-app", {
+		path: "^src/(?!app/).*\\.[jt]sx$",
+	}),
+	// JS は型検査の対象にならず、DOM 非依存（ARCHITECTURE.md 3.2）を保証できない。
+	// checkJs で検査しても、`document.x = …` が宣言とみなされて素通りする。
+	...forbidLocation("B-00-javascript-in-src", {
+		path: "^src/.*\\.[cm]?jsx?$",
+		pathNot: [WASM_PKG],
+	}),
+	forbid(
+		"B-00-app-runtime-dependencies-only",
+		{ path: APP, pathNot: [TEST_FILE] },
+		{ path: NPM, dependencyTypesNot: ["npm"] },
+	),
+	forbid(
+		"B-00-app-runtime-dependencies-only-in-test",
+		{ path: APP, pathNot: [NON_TEST_FILE] },
+		{ path: NPM, pathNot: [VITEST], dependencyTypesNot: ["npm"] },
+	),
+
+	forbid("B-01-no-circular", {}, { circular: true }),
+
+	forbid("B-02-no-unresolvable", {}, { couldNotResolve: true }),
+	forbid(
+		"B-02-no-undeclared-package",
+		{},
+		{ dependencyTypes: ["npm-no-pkg", "npm-unknown"] },
+	),
+
+	forbid(
+		"B-03-no-import-outside-src",
+		{ path: "^src/" },
+		{
+			pathNot: ["^src/", NPM],
+			dependencyTypesNot: ["core"],
+			couldNotResolve: false,
+		},
+	),
+	...forbidLocation("B-03-no-module-in-src-root", { path: "^src/[^/]+$" }),
+
+	...allowOnly("B-10-domain-is-self-contained", { path: DOMAIN }, [DOMAIN]),
+
+	forbid(
+		"B-11-no-external-package",
+		{ path: COMPUTE_AND_VISION, pathNot: [TEST_FILE] },
+		{ path: NPM },
+	),
+	forbid(
+		"B-11-no-external-package-in-test",
+		{ path: COMPUTE_AND_VISION, pathNot: [NON_TEST_FILE] },
+		{ path: NPM, pathNot: [VITEST] },
+	),
+	forbid(
+		"B-11-no-node-builtin",
+		{ path: COMPUTE_AND_VISION, pathNot: [TEST_FILE] },
+		{ dependencyTypes: ["core"] },
+	),
+
+	forbid(
+		"B-20-no-cross-step",
+		{ path: STEP },
+		{ path: "^src/solvers/step[^/]+/", pathNot: [OWN_STEP] },
+	),
+	...allowOnly("B-21-step-imports-domain-only", { path: STEP }, [
+		DOMAIN,
+		OWN_STEP,
+	]),
+	forbid(
+		"B-22-no-deep-import-into-solvers",
+		{ pathNot: ["^src/solvers/"] },
+		{ path: "^src/solvers/", pathNot: [SOLVERS_INDEX, STEP_ENTRY] },
+	),
+	forbid(
+		"B-30-wasm-pkg-is-private",
+		{ pathNot: ["^src/solvers/step6-wasm/"] },
+		{ path: WASM_PKG },
+	),
+
+	...allowOnly("B-40-bench-imports-solver-entries-only", { path: BENCH }, [
+		DOMAIN,
+		SOLVERS_INDEX,
+		STEP_ENTRY,
+		BENCH,
+	]),
+
+	forbid("B-50-no-worker-entry-import", {}, { path: "\\.worker\\.ts$" }),
+	forbid(
+		"B-51-workers-public-surface-only",
+		{ pathNot: [WORKERS] },
+		{ path: WORKERS, pathNot: [WORKERS_PUBLIC] },
+	),
+	forbid(
+		"B-52-workers-public-not-to-internal",
+		{ path: FROM_WORKERS_PUBLIC },
+		{ path: WORKERS, pathNot: [WORKERS_PUBLIC] },
+	),
+	forbid(
+		"B-52-workers-public-not-to-solvers",
+		{ path: FROM_WORKERS_PUBLIC },
+		{ path: "^src/solvers/" },
+	),
+	forbid(
+		"B-52-workers-public-to-bench-type-only",
+		{ path: FROM_WORKERS_PUBLIC },
+		{ path: BENCH, dependencyTypesNot: ["type-only"] },
+	),
+	forbid(
+		"B-53-workers-not-to-ui",
+		{ path: WORKERS },
+		{ path: "^src/(renderer|vision|app)/" },
+	),
+
+	forbid(
+		"B-60-three-only-in-renderer",
+		{ pathNot: [RENDERER] },
+		{ path: THREE },
+	),
+	...allowOnly(
+		"B-60-renderer-imports-domain-and-three-only",
+		{ path: RENDERER },
+		[DOMAIN, RENDERER, THREE],
+	),
+	...allowOnly("B-61-vision-imports-domain-only", { path: VISION }, [
+		DOMAIN,
+		VISION,
+	]),
+
+	forbid("B-70-react-only-in-app", { pathNot: [APP] }, { path: REACT }),
+	forbid(
+		"B-71-app-not-to-compute",
+		{ path: APP },
+		{ path: "^src/(solvers|bench)/" },
+	),
+	forbid(
+		"B-71-app-not-to-workers-internal",
+		{ path: APP },
+		{ path: WORKERS, pathNot: [WORKERS_PUBLIC] },
+	),
+	forbid("B-72-app-is-top-level", { pathNot: [APP] }, { path: APP }),
+	forbid(
+		"B-73-renderer-only-from-solver-scanner",
+		{ pathNot: [SOLVER_SCANNER, RENDERER] },
+		{ path: RENDERER },
+	),
+	forbid(
+		"B-73-vision-only-from-solver-scanner",
+		{ pathNot: [SOLVER_SCANNER, VISION] },
+		{ path: VISION },
+	),
+	forbid(
+		"B-74-no-cross-view",
+		{ path: "^src/app/(benchmark-lab|solver-scanner)/" },
+		{
+			path: "^src/app/(benchmark-lab|solver-scanner)/",
+			pathNot: ["^src/app/$1/"],
+		},
+	),
+
+	forbid(
+		"B-80-no-test-file-import",
+		{ pathNot: [TEST_FILE] },
+		{ path: TEST_FILE },
+	),
+	forbid(
+		"B-80-no-test-package-import",
+		{ pathNot: [TEST_FILE] },
+		{ path: TEST_PACKAGES },
+	),
+];
+
+/** @type {import("dependency-cruiser").IConfiguration} */
+export default {
+	forbidden,
+	options: {
+		// 型のみの import も依存として数える。
+		tsPreCompilationDeps: true,
+		// 参照先としては認識するが、内部はたどらない。
+		doNotFollow: { path: [NPM, WASM_PKG] },
+		enhancedResolveOptions: {
+			exportsFields: ["exports"],
+			conditionNames: ["import", "require", "node", "default", "types"],
+		},
+	},
+};
