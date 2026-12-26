@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
-// 計算層の型検査が DOM とアンビエント型を拒むことを、本物の設定で確かめる（ARCHITECTURE.md 3.2）。
+// 計算層の型検査が、DOM とアンビエント型（ARCHITECTURE.md 3.2）と、
+// undefined を確かめない添字アクセスを拒むことを、本物の設定で確かめる。
 
 const LAYERS = ["domain", "solvers", "bench", "workers"];
 const FORBIDDEN = {
@@ -14,6 +15,8 @@ const FORBIDDEN = {
 	"dom-type.ts": "export type Element = HTMLElement;\n",
 	"node.ts": "process.exit();\n",
 	"vite.ts": "export const mode = import.meta.env.MODE;\n",
+	"unchecked-index.ts":
+		"export const first = (values: readonly number[]): number => values[0];\n",
 };
 const ALLOWED = {
 	"worker.ts":
@@ -59,7 +62,7 @@ beforeAll(async () => {
 
 afterAll(() => rm(root, { recursive: true, force: true }));
 
-it("計算層の全ディレクトリで、DOM・Node.js・Vite の API だけが型エラーになる", () => {
+it("計算層の全ディレクトリで、禁止した例だけが型エラーになる", () => {
 	const expected = LAYERS.flatMap((layer) =>
 		Object.keys(FORBIDDEN).map((name) => `${layer}/${name}`),
 	);
