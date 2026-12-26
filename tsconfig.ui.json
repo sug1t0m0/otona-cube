@@ -1,0 +1,12 @@
+{
+	// UI 層（ARCHITECTURE.md 3.2）。
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"types": ["vite/client"],
+		"jsx": "react-jsx",
+		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.ui.tsbuildinfo"
+	},
+	"include": ["src/renderer", "src/vision", "src/app"],
+	"exclude": ["**/*.test.ts", "**/*.test.tsx"]
+}

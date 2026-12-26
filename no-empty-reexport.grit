@@ -1,0 +1,8 @@
+language js
+
+// dependency-cruiser は `export {} from` を「型のみ」と判定するが、実行時の import として残る。
+// 該当する Biome の組み込み規則がないので、ここで禁止して B-52 を補う。
+JsExportNamedFromClause() as $clause where {
+	$clause <: r"\{\s*\}[\s\S]*",
+	register_diagnostic(span=$clause, message="空の再エクスポートは使わない。")
+}

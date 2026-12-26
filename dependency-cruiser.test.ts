@@ -1,0 +1,616 @@
+import { spawn } from "node:child_process";
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	rm,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path/posix";
+import { fileURLToPath } from "node:url";
+import type { ICruiseResult } from "dependency-cruiser";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+// 規則に違反する小さなプロジェクトを一時ディレクトリに作り、本物の設定で検査する。
+
+const repositoryPath = (path: string) =>
+	fileURLToPath(new URL(path, import.meta.url));
+const CLI = repositoryPath(
+	"./node_modules/dependency-cruiser/bin/dependency-cruiser.mjs",
+);
+const CONFIG = repositoryPath("./.dependency-cruiser.mjs");
+
+type Files = Record<string, string>;
+
+const temporaryDirectories: string[] = [];
+
+async function createProject(files: Files): Promise<string> {
+	const root = await mkdtemp(join(tmpdir(), "dependency-cruiser-test-"));
+	temporaryDirectories.push(root);
+	await Promise.all(
+		Object.entries(files).map(async ([path, content]) => {
+			await mkdir(join(root, dirname(path)), { recursive: true });
+			await writeFile(join(root, path), content);
+		}),
+	);
+	await Promise.all(
+		PACKAGE_NAMES.map((name) =>
+			symlink(packageStore(name), join(root, "node_modules", name)),
+		),
+	);
+	return root;
+}
+
+function runCruiser(cwd: string, outputType: "json" | "err") {
+	return new Promise<{ exitCode: number | null; output: string }>(
+		(resolve, reject) => {
+			const child = spawn(
+				process.execPath,
+				[CLI, "--config", CONFIG, "--output-type", outputType, "src"],
+				{ cwd, stdio: ["ignore", "pipe", "inherit"] },
+			);
+			let output = "";
+			child.stdout.setEncoding("utf8").on("data", (chunk) => {
+				output += chunk;
+			});
+			child.on("error", reject);
+			child.on("close", (exitCode) => resolve({ exitCode, output }));
+		},
+	);
+}
+
+/** 検査結果。`violations` は「from → to」ごとの違反規則名を返す。 */
+interface Report {
+	ruleNames: string[];
+	firedRules: string[];
+	violations(from: string, to: string): string[];
+	allViolations: string[];
+}
+
+async function cruise(files: Files): Promise<Report> {
+	const { output } = await runCruiser(await createProject(files), "json");
+	const { summary } = JSON.parse(output) as ICruiseResult;
+	return {
+		ruleNames: (summary.ruleSetUsed?.forbidden ?? []).map(
+			({ name }) => name ?? "",
+		),
+		firedRules: summary.violations.map(({ rule }) => rule.name),
+		violations: (from, to) =>
+			summary.violations
+				.filter(
+					(violation) =>
+						violation.from === from &&
+						(violation.to === to || violation.to.includes(`${to}/`)),
+				)
+				.map(({ rule }) => rule.name),
+		allViolations: summary.violations.map(
+			({ rule, from, to }) => `${rule.name}: ${from} → ${to}`,
+		),
+	};
+}
+
+/** 規則名の先頭にある ID（B-xx）を、重複なしで返す。 */
+const ruleIds = (names: string[]) => [
+	...new Set(names.map((name) => name.slice(0, 4))),
+];
+
+const MODULE = "export const value = 1;\nexport type Value = number;\n";
+
+const PACKAGE_NAMES = [
+	"react",
+	"react-dom",
+	"three",
+	"vitest",
+	"dev-tool",
+	"undeclared-package",
+];
+
+/** pnpm と同じく、実体を `.pnpm/` に置いて `node_modules/` 直下から参照する。 */
+const packageStore = (name: string) =>
+	`.pnpm/${name}@1.0.0/node_modules/${name}`;
+
+const PACKAGES: Files = {
+	"package.json": JSON.stringify({
+		type: "module",
+		dependencies: { react: "*", "react-dom": "*", three: "*" },
+		devDependencies: { vitest: "*", "dev-tool": "*" },
+	}),
+	...Object.fromEntries(
+		PACKAGE_NAMES.flatMap((name) => [
+			[
+				`node_modules/${packageStore(name)}/package.json`,
+				JSON.stringify({ name, type: "module", exports: "./index.js" }),
+			],
+			[
+				`node_modules/${packageStore(name)}/index.js`,
+				"export const value = 1;\n",
+			],
+		]),
+	),
+};
+
+/** import 文に書く指定子。ファイルは相対パスに直し、パッケージ名はそのまま使う。 */
+function specifier(from: string, to: string): string {
+	if (!/\.[jt]sx?$/.test(to)) return to;
+	const path = relative(dirname(from), to);
+	return path.startsWith(".") ? path : `./${path}`;
+}
+
+const SYNTAX = {
+	"値の import": (to: string) => `import { value } from "${to}";\n`,
+	"型のみの import": (to: string) => `import type { Value } from "${to}";\n`,
+	型のみの再エクスポート: (to: string) =>
+		`export type { Value } from "${to}";\n`,
+	"動的 import": (to: string) => `await import("${to}");\n`,
+};
+type Syntax = keyof typeof SYNTAX;
+const TYPE_ONLY: Syntax[] = ["型のみの import", "型のみの再エクスポート"];
+
+const importing = (from: string, targets: string[], syntax: Syntax) =>
+	targets.map((to) => SYNTAX[syntax](specifier(from, to))).join("");
+
+// 依存マトリクス（ARCHITECTURE.md 3.3）の列。import される側の代表を 1 つずつ置く。
+const DOMAIN = "src/domain/to.ts";
+const SOLVERS_INDEX = "src/solvers/index.ts";
+const STEP1_ENTRY = "src/solvers/step1-facelet/index.ts";
+const STEP1_INTERNAL = "src/solvers/step1-facelet/to.ts";
+const STEP6_ENTRY = "src/solvers/step6-wasm/index.ts";
+const WASM_PKG = "src/solvers/step6-wasm/pkg/solver_wasm.js";
+// 計画にない step。step の規則がディレクトリ名に依存しないことを確かめる。
+const NEW_STEP_ENTRY = "src/solvers/step99-not-planned/index.ts";
+const NEW_STEP_INTERNAL = "src/solvers/step99-not-planned/to.ts";
+const BENCH = "src/bench/to.ts";
+const PROTOCOL = "src/workers/protocol.ts";
+const CLIENT = "src/workers/client.ts";
+const WORKER_HELPER = "src/workers/to.ts";
+const WORKER_ENTRY = "src/workers/to.worker.ts";
+const RENDERER = "src/renderer/to.ts";
+const VISION = "src/vision/to.ts";
+const APP_SHARED = "src/app/to.ts";
+const BENCHMARK_LAB = "src/app/benchmark-lab/to.ts";
+const SOLVER_SCANNER = "src/app/solver-scanner/to.ts";
+
+const MODULES = [
+	DOMAIN,
+	SOLVERS_INDEX,
+	STEP1_ENTRY,
+	STEP1_INTERNAL,
+	STEP6_ENTRY,
+	WASM_PKG,
+	NEW_STEP_ENTRY,
+	NEW_STEP_INTERNAL,
+	BENCH,
+	PROTOCOL,
+	CLIENT,
+	WORKER_HELPER,
+	WORKER_ENTRY,
+	RENDERER,
+	VISION,
+	APP_SHARED,
+	BENCHMARK_LAB,
+	SOLVER_SCANNER,
+];
+const TARGETS = [
+	...MODULES,
+	"react",
+	"react-dom",
+	"three",
+	"fs",
+	"vitest",
+	"dev-tool",
+];
+const STEP_ENTRIES = [STEP1_ENTRY, STEP6_ENTRY, NEW_STEP_ENTRY];
+
+/**
+ * マトリクスの行。`allowed` 以外の列はすべて B-00 の違反になる。
+ * `rowId` は、その行と同じ内容を定める規則の ID である。
+ * `exceptions` は、グループとしては許可されるが、別の規則で制限される列とその ID である。
+ */
+interface Row {
+	from: string;
+	allowed: string[];
+	rowId?: string;
+	exceptions?: Record<string, string>;
+}
+
+const ROWS: Row[] = [
+	{ from: "src/domain/from.ts", allowed: [DOMAIN], rowId: "B-10" },
+	{
+		from: "src/solvers/step1-facelet/from.ts",
+		allowed: [DOMAIN, STEP1_ENTRY, STEP1_INTERNAL],
+		rowId: "B-21",
+	},
+	{
+		from: "src/solvers/step6-wasm/from.ts",
+		allowed: [DOMAIN, STEP6_ENTRY, WASM_PKG],
+		rowId: "B-21",
+	},
+	{
+		from: "src/solvers/step99-not-planned/from.ts",
+		allowed: [DOMAIN, NEW_STEP_ENTRY, NEW_STEP_INTERNAL],
+		rowId: "B-21",
+	},
+	{ from: SOLVERS_INDEX, allowed: [DOMAIN, ...STEP_ENTRIES] },
+	{
+		from: "src/bench/from.ts",
+		allowed: [DOMAIN, SOLVERS_INDEX, ...STEP_ENTRIES, BENCH],
+		rowId: "B-40",
+	},
+	{
+		from: "src/workers/from.worker.ts",
+		allowed: [
+			DOMAIN,
+			SOLVERS_INDEX,
+			...STEP_ENTRIES,
+			BENCH,
+			PROTOCOL,
+			WORKER_HELPER,
+		],
+		exceptions: { [WORKER_ENTRY]: "B-50" },
+	},
+	{
+		from: PROTOCOL,
+		allowed: [DOMAIN, CLIENT],
+		exceptions: { [BENCH]: "B-52" },
+	},
+	{
+		from: CLIENT,
+		allowed: [DOMAIN, PROTOCOL],
+		exceptions: { [BENCH]: "B-52" },
+	},
+	{
+		from: "src/renderer/from.ts",
+		allowed: [DOMAIN, RENDERER, "three"],
+		rowId: "B-60",
+	},
+	{
+		from: "src/vision/from.ts",
+		allowed: [DOMAIN, VISION],
+		rowId: "B-61",
+	},
+	{
+		from: "src/app/from.ts",
+		allowed: [
+			DOMAIN,
+			PROTOCOL,
+			CLIENT,
+			APP_SHARED,
+			BENCHMARK_LAB,
+			SOLVER_SCANNER,
+			"react",
+			"react-dom",
+		],
+	},
+	{
+		from: "src/app/benchmark-lab/from.ts",
+		allowed: [
+			DOMAIN,
+			PROTOCOL,
+			CLIENT,
+			APP_SHARED,
+			BENCHMARK_LAB,
+			"react",
+			"react-dom",
+		],
+	},
+	{
+		from: "src/app/solver-scanner/from.ts",
+		allowed: [
+			DOMAIN,
+			PROTOCOL,
+			CLIENT,
+			RENDERER,
+			VISION,
+			APP_SHARED,
+			SOLVER_SCANNER,
+			"react",
+			"react-dom",
+		],
+	},
+];
+
+/** テストファイルの行。対象モジュールの行に、対象自身と vitest、Node.js 組み込みモジュールが加わる。 */
+const TEST_ROWS: Row[] = ROWS.map(({ from, allowed, ...row }) => ({
+	...row,
+	from: from.replace(/\.ts$/, ".test.ts"),
+	allowed: [
+		...allowed,
+		...(MODULES.includes(from) ? [from] : []),
+		"vitest",
+		"fs",
+	],
+}));
+
+function matrixProject(rows: Row[], syntax: Syntax): Files {
+	const files: Files = {
+		...PACKAGES,
+		...Object.fromEntries(MODULES.map((path) => [path, MODULE])),
+	};
+	for (const { from } of rows) {
+		const targets = TARGETS.filter((to) => to !== from);
+		files[from] = (files[from] ?? "") + importing(from, targets, syntax);
+	}
+	return files;
+}
+
+const MATRICES = [
+	...(Object.keys(SYNTAX) as Syntax[]).map((syntax) => ({
+		label: syntax,
+		rows: ROWS,
+		syntax,
+	})),
+	{
+		label: "テストファイル",
+		rows: TEST_ROWS,
+		syntax: "値の import" as const,
+	},
+];
+
+/** 規則 ID ごとの違反例（ARCHITECTURE.md 3.4）。 */
+const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
+	...(
+		[
+			["B-00", "src/domain/a.ts", BENCH],
+			["B-00", "src/unknown/a.ts", DOMAIN],
+			["B-00", "src/solvers/shared.ts", DOMAIN],
+			["B-00", "src/bench/e.ts", "src/unknown/to.ts"],
+			["B-00", "src/bench/view.tsx", DOMAIN],
+			["B-00", "src/bench/f.ts", "src/bench/to.tsx"],
+			["B-00", "src/workers/script.worker.js", DOMAIN],
+			["B-00", "src/workers/e.ts", "src/workers/to.js"],
+			["B-00", "src/app/dev.ts", "dev-tool"],
+			["B-02", "src/app/a.ts", "undeclared-package"],
+			["B-03", "src/domain/c.ts", "crates/solver-wasm/glue.ts"],
+			["B-03", "src/app/b.ts", "docs/experiments/data.ts"],
+			["B-03", "src/app/c.ts", "root.ts"],
+			["B-03", "src/top-level.ts", DOMAIN],
+			["B-03", "src/domain/h.ts", "src/to.ts"],
+			["B-10", "src/domain/d.ts", STEP1_ENTRY],
+			["B-11", "src/domain/e.ts", "three"],
+			["B-11", "src/solvers/step1-facelet/a.ts", "react"],
+			["B-11", "src/bench/a.ts", "fs"],
+			["B-11", "src/workers/a.ts", "react"],
+			["B-11", "src/vision/a.ts", "three"],
+			["B-20", "src/solvers/step1-facelet/b.ts", NEW_STEP_ENTRY],
+			["B-20", "src/solvers/step99-not-planned/a.ts", STEP1_INTERNAL],
+			["B-21", "src/solvers/step1-facelet/c.ts", SOLVERS_INDEX],
+			["B-21", "src/solvers/step99-not-planned/b.ts", BENCH],
+			["B-22", "src/bench/b.ts", STEP1_INTERNAL],
+			["B-22", "src/app/d.ts", NEW_STEP_INTERNAL],
+			["B-30", "src/solvers/step1-facelet/d.ts", WASM_PKG],
+			["B-30", "src/bench/c.ts", WASM_PKG],
+			["B-40", "src/bench/d.ts", PROTOCOL],
+			["B-50", "src/workers/b.ts", WORKER_ENTRY],
+			["B-50", "src/app/e.ts", WORKER_ENTRY],
+			["B-51", "src/app/f.ts", WORKER_HELPER],
+			["B-52", PROTOCOL, WORKER_HELPER],
+			["B-52", PROTOCOL, STEP1_ENTRY],
+			["B-52", PROTOCOL, BENCH],
+			["B-53", "src/workers/c.ts", RENDERER],
+			["B-60", "src/app/solver-scanner/a.ts", "three"],
+			["B-60", "src/renderer/a.ts", VISION],
+			["B-61", "src/vision/b.ts", RENDERER],
+			["B-70", "src/renderer/b.ts", "react"],
+			["B-70", "src/renderer/c.ts", "react-dom"],
+			["B-71", "src/app/g.ts", SOLVERS_INDEX],
+			["B-71", "src/app/h.ts", BENCH],
+			["B-71", "src/app/i.ts", WORKER_HELPER],
+			["B-72", "src/renderer/d.ts", APP_SHARED],
+			["B-73", "src/app/j.ts", RENDERER],
+			["B-73", "src/app/benchmark-lab/a.ts", RENDERER],
+			["B-73", "src/app/benchmark-lab/b.ts", VISION],
+			["B-74", "src/app/benchmark-lab/c.ts", SOLVER_SCANNER],
+			["B-74", "src/app/solver-scanner/b.ts", BENCHMARK_LAB],
+			["B-80", "src/domain/f.ts", "src/domain/helper.test.ts"],
+			["B-80", "src/domain/g.ts", "vitest"],
+		] as const
+	).map(([id, from, to]) => ({
+		id,
+		from,
+		to,
+		code: SYNTAX["値の import"](specifier(from, to)),
+	})),
+	{
+		// 解決できない import は、書かれた指定子のまま報告される。
+		id: "B-02",
+		from: "src/domain/b.ts",
+		to: "./missing.ts",
+		code: 'import "./missing.ts";\n',
+	},
+	{
+		id: "B-01",
+		from: "src/domain/cycle-a.ts",
+		to: "src/domain/cycle-b.ts",
+		code: 'import type { Value } from "./cycle-b.ts";\n',
+	},
+	{
+		id: "B-50",
+		from: "src/workers/d.ts",
+		to: WORKER_ENTRY,
+		code: 'import W from "./to.worker.ts?worker";\n',
+	},
+	{
+		// 型のみの import と値の import が併存しても、値の側を見逃さない。
+		id: "B-52",
+		from: CLIENT,
+		to: BENCH,
+		code: 'import type { Value } from "../bench/to.ts";\nimport { value } from "../bench/to.ts";\n',
+	},
+	{
+		id: "B-52",
+		from: "src/workers/client.test.ts",
+		to: WORKER_HELPER,
+		code: 'import { value } from "./to.ts";\n',
+	},
+	{
+		// テストに許可するのは vitest と Node.js 組み込みモジュールだけである。
+		id: "B-11",
+		from: "src/domain/extra.test.ts",
+		to: "dev-tool",
+		code: 'import { value } from "dev-tool";\n',
+	},
+	{
+		id: "B-20",
+		from: "src/solvers/step1-facelet/cross.test.ts",
+		to: STEP6_ENTRY,
+		code: 'import { value } from "../step6-wasm/index.ts";\n',
+	},
+];
+
+function examplesProject(): Files {
+	const files: Files = {
+		...PACKAGES,
+		...Object.fromEntries(MODULES.map((path) => [path, MODULE])),
+		"src/domain/helper.test.ts": MODULE,
+		"src/domain/cycle-b.ts":
+			'import type { Value } from "./cycle-a.ts";\nexport type { Value };\n',
+		"crates/solver-wasm/glue.ts": MODULE,
+		"docs/experiments/data.ts": MODULE,
+		"root.ts": MODULE,
+		"src/to.ts": MODULE,
+		"src/unknown/to.ts": MODULE,
+		"src/bench/to.tsx": MODULE,
+		"src/workers/to.js": "export const value = 1;\n",
+		// 依存も参照元も持たないモジュール。
+		"src/orphan.ts": MODULE,
+		"src/unknown/orphan.ts": MODULE,
+		"src/bench/orphan.tsx": MODULE,
+		"src/workers/orphan.worker.js": 'document.title = "x";\n',
+	};
+	for (const { from, code } of EXAMPLES) {
+		files[from] = (files[from] ?? "") + code;
+	}
+	return files;
+}
+
+const VALID_PROJECT: Files = {
+	...PACKAGES,
+	...Object.fromEntries(MODULES.map((path) => [path, MODULE])),
+	// 生成物の内部はたどらない。
+	[WASM_PKG]: 'import "./missing.js";\nexport const value = 1;\n',
+	[STEP6_ENTRY]: 'export { value } from "./pkg/solver_wasm.js";\n',
+	// Worker の生成は import に数えない。
+	[CLIENT]:
+		'export const create = () => new Worker(new URL("./to.worker.ts", import.meta.url), { type: "module" });\n',
+	[PROTOCOL]: 'export type { Value } from "../bench/to.ts";\n',
+	// テストは、対象と同じ規則に加えて vitest と Node.js 組み込みモジュールを使える。
+	"src/domain/to.test.ts":
+		'import "node:fs/promises";\nimport "vitest";\nimport "./to.ts";\n',
+	"src/workers/client.test.ts": 'import "vitest";\nimport "./client.ts";\n',
+	"src/solvers/index.test.ts": 'import "vitest";\nimport "./index.ts";\n',
+	"src/app/to.test.tsx": 'import "vitest";\nimport "react";\n',
+};
+
+const matrixReports: Record<string, Report> = {};
+let examples: Report;
+let valid: Report;
+let exitCodes: { valid: number | null; violating: number | null };
+let documentedIds: string[];
+
+beforeAll(async () => {
+	const exitCode = async (files: Files) =>
+		(await runCruiser(await createProject(files), "err")).exitCode;
+	const [architecture, validExit, violatingExit] = await Promise.all([
+		readFile(repositoryPath("./ARCHITECTURE.md"), "utf8"),
+		exitCode(VALID_PROJECT),
+		exitCode(examplesProject()),
+		cruise(examplesProject()).then((report) => {
+			examples = report;
+		}),
+		cruise(VALID_PROJECT).then((report) => {
+			valid = report;
+		}),
+		...MATRICES.map(async ({ label, rows, syntax }) => {
+			matrixReports[label] = await cruise(matrixProject(rows, syntax));
+		}),
+	]);
+	exitCodes = { valid: validExit, violating: violatingExit };
+	documentedIds = [
+		...new Set(
+			[...architecture.matchAll(/^\| `(B-\d\d)` \|/gm)].map(([, id]) => id),
+		),
+	].sort() as string[];
+}, 60_000);
+
+afterAll(() =>
+	Promise.all(
+		temporaryDirectories.map((path) =>
+			rm(path, { recursive: true, force: true }),
+		),
+	),
+);
+
+describe("終了コード", () => {
+	it("違反があれば非ゼロ、なければゼロになる", () => {
+		expect(valid.allViolations).toEqual([]);
+		expect(exitCodes.valid).toBe(0);
+		expect(exitCodes.violating).not.toBe(0);
+	});
+});
+
+describe("規則一覧（ARCHITECTURE.md 3.4）", () => {
+	it("すべての ID が設定にあり、違反例で検証されている", () => {
+		expect(documentedIds).toHaveLength(23);
+		expect(ruleIds(valid.ruleNames).sort()).toEqual(documentedIds);
+		expect(ruleIds(EXAMPLES.map(({ id }) => id)).sort()).toEqual(documentedIds);
+	});
+
+	it("発火しない規則がない", () => {
+		const fired = [examples, ...Object.values(matrixReports)].flatMap(
+			({ firedRules }) => firedRules,
+		);
+		expect(valid.ruleNames.filter((name) => !fired.includes(name))).toEqual([]);
+	});
+
+	it.each(EXAMPLES)("$id: $from → $to を検出する", ({ id, from, to }) => {
+		expect(ruleIds(examples.violations(from, to))).toContain(id);
+	});
+
+	it("置き場所の違反は、依存の有無によらず検出する", () => {
+		expect(examples.allViolations).toEqual(
+			expect.arrayContaining([
+				"B-03-no-module-in-src-root-importing: src/top-level.ts → src/domain/to.ts",
+				"B-03-no-module-in-src-root-imported: src/domain/h.ts → src/to.ts",
+				"B-03-no-module-in-src-root-orphan: src/orphan.ts → src/orphan.ts",
+				"B-00-ungrouped-module-importing: src/unknown/a.ts → src/domain/to.ts",
+				"B-00-ungrouped-module-imported: src/bench/e.ts → src/unknown/to.ts",
+				"B-00-ungrouped-module-orphan: src/unknown/orphan.ts → src/unknown/orphan.ts",
+				"B-00-jsx-outside-app-importing: src/bench/view.tsx → src/domain/to.ts",
+				"B-00-jsx-outside-app-imported: src/bench/f.ts → src/bench/to.tsx",
+				"B-00-jsx-outside-app-orphan: src/bench/orphan.tsx → src/bench/orphan.tsx",
+				"B-00-javascript-in-src-importing: src/workers/script.worker.js → src/domain/to.ts",
+				"B-00-javascript-in-src-imported: src/workers/e.ts → src/workers/to.js",
+				"B-00-javascript-in-src-orphan: src/workers/orphan.worker.js → src/workers/orphan.worker.js",
+			]),
+		);
+	});
+});
+
+describe.each(MATRICES)(
+	"依存マトリクス（ARCHITECTURE.md 3.3）: $label",
+	({ label, rows, syntax }) => {
+		it.each(rows)("$from", ({ from, allowed, rowId, exceptions = {} }) => {
+			for (const to of TARGETS.filter((target) => target !== from)) {
+				// 全組み合わせを import すると必ず循環ができるので、B-01 は別に検証する。
+				const ids = ruleIds(
+					matrixReports[label]?.violations(from, to) ?? [],
+				).filter((id) => id !== "B-01");
+				const exception = exceptions[to];
+				if (
+					allowed.includes(to) ||
+					(exception === "B-52" && TYPE_ONLY.includes(syntax))
+				) {
+					expect(ids, to).toEqual([]);
+				} else if (exception) {
+					expect(ids, to).toEqual([exception]);
+				} else {
+					expect(ids, to).toEqual(
+						expect.arrayContaining(rowId ? ["B-00", rowId] : ["B-00"]),
+					);
+				}
+			}
+		});
+	},
+);

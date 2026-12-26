@@ -1,0 +1,11 @@
+{
+	// 計算層。DOM とアンビエント型を外し、DOM 非依存を型検査で保証する（ARCHITECTURE.md 3.2）。
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2023", "WebWorker"],
+		"types": [],
+		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.compute.tsbuildinfo"
+	},
+	"include": ["src/domain", "src/solvers", "src/bench", "src/workers"],
+	"exclude": ["**/*.test.ts", "**/*.test.tsx"]
+}

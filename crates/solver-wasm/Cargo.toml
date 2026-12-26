@@ -1,0 +1,14 @@
+[package]
+name = "solver-wasm"
+version = "0.0.0"
+edition = "2024"
+description = "3×3×3 キューブソルバーの Rust/Wasm 実装"
+license = "MIT"
+repository = "https://github.com/sug1t0m0/otona-cube"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2.131"

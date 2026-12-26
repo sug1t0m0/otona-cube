@@ -1,0 +1,31 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": {
+		"includes": [
+			"**",
+			"!!dist",
+			"!!target",
+			"!!src/solvers/step6-wasm/pkg",
+			"!!.claude",
+			"!**/*.md"
+		]
+	},
+	"plugins": ["./no-empty-reexport.grit"],
+	"css": {
+		"parser": { "tailwindDirectives": true }
+	},
+	"linter": {
+		"rules": {
+			"style": {
+				"useImportType": {
+					"level": "error",
+					"options": { "style": "separatedType" }
+				},
+				"useExportType": {
+					"level": "error",
+					"options": { "style": "separatedType" }
+				}
+			}
+		}
+	}
+}
