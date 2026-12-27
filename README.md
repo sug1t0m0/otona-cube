@@ -2,11 +2,12 @@
 
 3×3×3 キューブの状態表現とソルバーを、TypeScript と Rust/Wasm の 6 通りの方法で実装し、ブラウザ上で同じ条件で比較するプロジェクトである。1 段階ごとに変数を 1 つだけ変え、速度の違いを V8 と WebAssembly の内部挙動から説明することを目指す。
 
-現在は、リポジトリの基盤（ビルド、検査、TypeScript と Rust/Wasm の呼び出し確認）までを整えた段階である。ソルバーと計測画面はまだない。
+現在は、比較の土台までを整えた段階である。全実装に共通の契約、計測と等価性検証のハーネス、Web Worker の配線、計測画面（Benchmark Lab）の最小の形、実験計画、実験記録の雛形がある。Step 1〜6 のソルバー本体はまだない。最初の Step を実装するまで、計測画面には配線を確かめるための代役だけが並ぶ。
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): ディレクトリ構成、依存境界、検証の前提となる仕様
 - [AGENTS.md](AGENTS.md): 開発に参加するエージェントの運用規約
-- [docs/experiments/](docs/experiments/): 実験記録
+- [docs/experiments/README.md](docs/experiments/README.md): 実験計画、評価手法、計測の規約、実験サイクル
+- [docs/experiments/_template.md](docs/experiments/_template.md): 実験記録の雛形。Step ごとの記録は、これを写して `docs/experiments/<ソルバー ID>/` に置く
 
 ## 必要なもの
 

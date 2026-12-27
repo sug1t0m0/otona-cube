@@ -44,7 +44,8 @@ export function BenchmarkLab() {
 		return () => loading.abort();
 	}, []);
 
-	// このビューを破棄するときは、実行中の計測を中止する。
+	// controller を差し替えるときと、このビューを破棄するときに、それまでの controller を中止する。
+	// 差し替えの時点で前の計測は終わっているので、実際に止まるのは破棄のときだけである。
 	useEffect(() => () => controller?.abort(), [controller]);
 
 	const solvers = state.solvers.kind === "loaded" ? state.solvers.solvers : [];

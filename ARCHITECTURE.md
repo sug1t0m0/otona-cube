@@ -163,6 +163,7 @@ flowchart TD
 
 - 2 つのビューは相互に import しない。共有する部品とビューの切り替えは、`src/app/` のビュー以外の部分（共通部）に置く。
 - Benchmark Lab は `renderer` と `vision` を import しない。計測中に 3D 描画を動かさないためである。
+- ビューを切り替えても、Benchmark Lab の計測と結果は失わない。3D 描画とカメラの取得は、3D Solver & Scanner を表示している間だけ動かす（レビュー規律）。
 - `app` は実装済みソルバーの一覧を Worker 経由で取得する。`solvers/index.ts` を直接 import しない。
 - Benchmark Lab は、特定のソルバー実装への分岐を持たない。Worker から得た一覧と、`domain` が持つ定数だけから画面を組み立てる。実装ごとの違い（持つ操作など）も一覧から読み取る。step を registry に登録すれば、画面を変えずに対象になる。
 - Benchmark Lab は判定のロジックを持たない。判定は Worker の中の `bench` が行い、`app` は受け取った結果をそのまま表示する。
@@ -739,6 +740,6 @@ Cloudflare Pages での静的配信を想定し、`public/_headers` でヘッダ
 | 項目 | 確定する内容 |
 |---|---|
 | FFI の戻り値 | 複数の値を返す操作での、結果の詰め方 |
-| Phase 2 の仕様 | 2-phase の座標・下界表・打ち切り条件、色分類の方式、3D 表示の構成 |
+| Phase 2 の仕様 | 2-phase の座標・下界表・打ち切り条件、色分類の方式、3D 表示の構成、計測の実行中に 3D Solver & Scanner へ切り替えたときの扱い |
 
 実験に固有の未確定事項は、[docs/experiments/README.md](docs/experiments/README.md#6-後続の-step-で確定する事項) に置く。
