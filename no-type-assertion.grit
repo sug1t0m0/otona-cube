@@ -1,0 +1,12 @@
+language js
+
+// 型アサーション（`x as T` と `<T>x`）を禁止する。`as const` は、型を狭めるだけなので認める。
+// 代入の左辺に書いたもの（`(x as T) = y`）は、構文木では別の種類になる。
+or {
+	TsAsExpression(ty=$type) as $assertion where { $type <: not r"^const$" },
+	TsAsAssignment() as $assertion,
+	TsTypeAssertionExpression() as $assertion,
+	TsTypeAssertionAssignment() as $assertion
+} where {
+	register_diagnostic(span=$assertion, message="型アサーションは使わない。")
+}

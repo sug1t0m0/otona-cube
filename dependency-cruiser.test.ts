@@ -10,7 +10,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path/posix";
 import { fileURLToPath } from "node:url";
-import type { ICruiseResult } from "dependency-cruiser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // 規則に違反する小さなプロジェクトを一時ディレクトリに作り、本物の設定で検査する。
@@ -52,13 +51,53 @@ function runCruiser(cwd: string, outputType: "json" | "err") {
 				{ cwd, stdio: ["ignore", "pipe", "inherit"] },
 			);
 			let output = "";
-			child.stdout.setEncoding("utf8").on("data", (chunk) => {
+			child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
 				output += chunk;
 			});
 			child.on("error", reject);
 			child.on("close", (exitCode) => resolve({ exitCode, output }));
 		},
 	);
+}
+
+/** dependency-cruiser の JSON 出力のうち、このテストで使う部分。 */
+type CruiseSummary = {
+	readonly violations: readonly Violation[];
+	readonly ruleSetUsed: { readonly forbidden: readonly NamedRule[] };
+};
+type NamedRule = { readonly name: string };
+type Violation = {
+	readonly from: string;
+	readonly to: string;
+	readonly rule: NamedRule;
+};
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+	typeof value === "object" && value !== null;
+
+const isNamedRule = (value: unknown): value is NamedRule =>
+	isRecord(value) && typeof value.name === "string";
+
+const isViolation = (value: unknown): value is Violation =>
+	isRecord(value) &&
+	typeof value.from === "string" &&
+	typeof value.to === "string" &&
+	isNamedRule(value.rule);
+
+const isCruiseSummary = (value: unknown): value is CruiseSummary =>
+	isRecord(value) &&
+	Array.isArray(value.violations) &&
+	value.violations.every(isViolation) &&
+	isRecord(value.ruleSetUsed) &&
+	Array.isArray(value.ruleSetUsed.forbidden) &&
+	value.ruleSetUsed.forbidden.every(isNamedRule);
+
+function parseSummary(output: string): CruiseSummary {
+	const result: unknown = JSON.parse(output);
+	if (!isRecord(result) || !isCruiseSummary(result.summary)) {
+		throw new Error("dependency-cruiser の出力を読み取れません");
+	}
+	return result.summary;
 }
 
 /** 検査結果。`violations` は「from → to」ごとの違反規則名を返す。 */
@@ -71,11 +110,9 @@ interface Report {
 
 async function cruise(files: Files): Promise<Report> {
 	const { output } = await runCruiser(await createProject(files), "json");
-	const { summary } = JSON.parse(output) as ICruiseResult;
+	const summary = parseSummary(output);
 	return {
-		ruleNames: (summary.ruleSetUsed?.forbidden ?? []).map(
-			({ name }) => name ?? "",
-		),
+		ruleNames: summary.ruleSetUsed.forbidden.map(({ name }) => name),
 		firedRules: summary.violations.map(({ rule }) => rule.name),
 		violations: (from, to) =>
 			summary.violations
@@ -146,6 +183,7 @@ const SYNTAX = {
 	"動的 import": (to: string) => `await import("${to}");\n`,
 };
 type Syntax = keyof typeof SYNTAX;
+const isSyntax = (key: string): key is Syntax => Object.hasOwn(SYNTAX, key);
 const TYPE_ONLY: Syntax[] = ["型のみの import", "型のみの再エクスポート"];
 
 const importing = (from: string, targets: string[], syntax: Syntax) =>
@@ -336,11 +374,9 @@ function matrixProject(rows: Row[], syntax: Syntax): Files {
 }
 
 const MATRICES = [
-	...(Object.keys(SYNTAX) as Syntax[]).map((syntax) => ({
-		label: syntax,
-		rows: ROWS,
-		syntax,
-	})),
+	...Object.keys(SYNTAX)
+		.filter(isSyntax)
+		.map((syntax) => ({ label: syntax, rows: ROWS, syntax })),
 	{
 		label: "テストファイル",
 		rows: TEST_ROWS,
@@ -529,9 +565,11 @@ beforeAll(async () => {
 	exitCodes = { valid: validExit, violating: violatingExit };
 	documentedIds = [
 		...new Set(
-			[...architecture.matchAll(/^\| `(B-\d\d)` \|/gm)].map(([, id]) => id),
+			[...architecture.matchAll(/^\| `(B-\d\d)` \|/gm)].map(
+				([, id = ""]) => id,
+			),
 		),
-	].sort() as string[];
+	].sort();
 }, 60_000);
 
 afterAll(() =>

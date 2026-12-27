@@ -6,6 +6,7 @@
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): ディレクトリ構成、依存境界、検証の前提となる仕様
 - [AGENTS.md](AGENTS.md): 開発に参加するエージェントの運用規約
+- [docs/coding-style.md](docs/coding-style.md): TypeScript の実装スタイル
 - [docs/experiments/README.md](docs/experiments/README.md): 実験計画、評価手法、計測の規約、実験サイクル
 - [docs/experiments/_template.md](docs/experiments/_template.md): 実験記録の雛形。Step ごとの記録は、これを写して `docs/experiments/<ソルバー ID>/` に置く
 

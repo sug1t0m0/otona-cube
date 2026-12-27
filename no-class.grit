@@ -1,0 +1,10 @@
+language js
+
+// class を禁止する。`export default class` は、構文木ではほかの class 宣言と別の種類になる。
+or {
+	JsClassDeclaration(),
+	JsClassExpression(),
+	JsClassExportDefaultDeclaration()
+} as $class where {
+	register_diagnostic(span=$class, message="class は使わない。")
+}

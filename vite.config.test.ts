@@ -11,7 +11,10 @@ async function readProductionHeaders() {
 	const [path, ...lines] = text.trimEnd().split("\n");
 	expect(path).toBe("/*");
 	return Object.fromEntries(
-		lines.map((line) => line.trim().split(": ") as [string, string]),
+		lines.map((line) => {
+			const [name = "", value = ""] = line.trim().split(": ");
+			return [name, value];
+		}),
 	);
 }
 
