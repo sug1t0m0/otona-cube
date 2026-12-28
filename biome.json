@@ -10,13 +10,19 @@
 			"!**/*.md"
 		]
 	},
-	"plugins": ["./no-empty-reexport.grit"],
+	"plugins": [
+		"./no-empty-reexport.grit",
+		"./no-type-assertion.grit",
+		"./no-class.grit"
+	],
 	"css": {
 		"parser": { "tailwindDirectives": true }
 	},
 	"linter": {
 		"rules": {
 			"style": {
+				"noNonNullAssertion": "error",
+				"useConst": "error",
 				"useImportType": {
 					"level": "error",
 					"options": { "style": "separatedType" }
@@ -25,6 +31,10 @@
 					"level": "error",
 					"options": { "style": "separatedType" }
 				}
+			},
+			"suspicious": {
+				"noExplicitAny": "error",
+				"noVar": "error"
 			}
 		}
 	}
