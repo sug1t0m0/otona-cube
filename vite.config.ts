@@ -13,6 +13,8 @@ export default defineConfig({
 	plugins: [react(), tailwindcss()],
 	server: { headers },
 	preview: { headers },
+	// 本番ビルドのプロファイルで、元の関数名と行番号を読めるようにする。
+	build: { sourcemap: true },
 	test: {
 		include: ["*.test.ts", "src/**/*.test.{ts,tsx}"],
 	},
