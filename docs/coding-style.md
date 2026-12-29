@@ -46,7 +46,7 @@ TypeScript のコードの書き方を定める。テストと設定ファイル
 - **キューブの状態の持ち方は、実験の変数である**: 状態を演算ごとに新しく作るか、確保済みの領域を上書きするかは、Step によって違う（たとえば Step 4 と Step 5）。どこを書き換えるかは、[docs/experiments/README.md の 2.1](experiments/README.md#21-step-の構成) と、各 Step の事前仮説に従う。上の項目を理由に、状態の持ち方を変えてはならない。
 - **配列の読み出し方を、Step の間で不必要に変えない**: 実験の変数ではない差が、計測値に混ざるのを防ぐためである。`noUncheckedIndexedAccess` の下での `undefined` は、次のように扱う。
   - **型で消せる読み出しは、型で消す**: 固定長のタプルをリテラルか union 型の添字で読む場合と、キーを網羅した `Record` を union 型のキーで読む場合は、`undefined` が付かず、実行時の処理も増えない。
-  - **実行時の扱いが要る読み出しは、書き方を 1 つにそろえる**: `number` 型の添字で読む場合と、TypedArray を添字で読む場合である。ループの形と `undefined` の扱いは、実行時の処理の差になりうる。[docs/experiments/README.md の 6 章](experiments/README.md#6-後続の-step-で確定する事項) に従って 1 つに決めた書き方をすべての Step で使い、Step ごとに選ばない。
+  - **実行時の扱いが要る読み出しは、書き方を 1 つにそろえる**: `number` 型の添字で読む場合と、TypedArray を添字で読む場合である。ループの形と `undefined` の扱いは、実行時の処理の差になりうる。[docs/experiments/README.md の 4.1](experiments/README.md#41-共通規約) の「ホットループでの読み出し方」で定めた書き方をすべての Step で使い、Step ごとに選ばない。
 
 ## 4. 機械検証との分担
 

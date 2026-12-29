@@ -30,3 +30,8 @@ it("開発サーバーとプレビューサーバーは、本番と同じヘッ�
 	expect(config.server.headers).toEqual(production);
 	expect(config.preview.headers).toEqual(production);
 });
+
+it("本番ビルドは、ソースマップを出力する", async () => {
+	const config = await resolveConfig({}, "build", "production");
+	expect(config.build.sourcemap).toBe(true);
+});
