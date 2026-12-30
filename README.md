@@ -2,7 +2,7 @@
 
 3×3×3 キューブの状態表現とソルバーを、TypeScript と Rust/Wasm の 6 通りの方法で実装し、ブラウザ上で同じ条件で比較するプロジェクトである。1 段階ごとに変数を 1 つだけ変え、速度の違いを V8 と WebAssembly の内部挙動から説明することを目指す。
 
-現在は、比較の土台と、最初の Step までを終えた段階である。全実装に共通の契約、計測と等価性検証のハーネス、Web Worker の配線、計測画面（Benchmark Lab）の最小の形、実験計画がある。Step 1（`step1-facelet`）は実装を終え、計測値と考察を[実験記録](docs/experiments/step1-facelet/README.md)にまとめた。Step 2〜6 のソルバー本体はまだない。
+現在は、比較の土台と、2 つ目の Step までを終えた段階である。全実装に共通の契約、計測と等価性検証のハーネス、Web Worker の配線、計測画面（Benchmark Lab）の最小の形、実験計画がある。Step 1（`step1-facelet`）と Step 2（`step2-cubie`）は実装を終え、計測値と考察を実験記録（[Step 1](docs/experiments/step1-facelet/README.md)、[Step 2](docs/experiments/step2-cubie/README.md)）にまとめた。Step 3〜6 のソルバー本体はまだない。
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): ディレクトリ構成、依存境界、検証の前提となる仕様
 - [AGENTS.md](AGENTS.md): 開発に参加するエージェントの運用規約
