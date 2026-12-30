@@ -5,13 +5,18 @@ import type {
 	Agreement,
 	Comparison,
 	Difference,
+	ExpectationReading,
+	NegativeControlRotationReport,
 	RotationAgreement,
+	RotationExpectation,
 	RotationReport,
 	SearchReport,
+	TargetRotationReport,
 	Timing,
 } from "../bench/report.ts";
 import type {
 	CubeWords,
+	NumberWords,
 	SearchResult,
 	SolverRole,
 } from "../domain/contract.ts";
@@ -24,7 +29,9 @@ export type {
 	Agreement,
 	Comparison,
 	Difference,
+	ExpectationReading,
 	RotationAgreement,
+	RotationExpectation,
 	RotationReport,
 	SearchReport,
 	Timing,
@@ -68,11 +75,7 @@ export type BenchRequest =
 	  };
 
 export type FailureReason =
-	| "unknown-solver"
-	| "unsupported-event"
-	| "unknown-input"
-	| "invalid-request"
-	| "solver-error";
+	"unknown-solver" | "unsupported-event" | "unknown-input" | "invalid-request";
 
 export type SolversResponse = {
 	readonly kind: "solvers";
@@ -96,11 +99,28 @@ export type SearchAgreementResponse = {
 	readonly kind: "search-agreement";
 	readonly agreement: Agreement;
 };
+/**
+ * ソルバーの準備または操作が例外を投げて、失敗した計測。計測値と出力は持たない。
+ * ほかの失敗（FailedResponse）とは違い、計測の結果として扱う。
+ */
+export type SolverFailedResponse = {
+	readonly kind: "solver-failed";
+	readonly solverId: string;
+	readonly role: SolverRole;
+	/** 例外のメッセージ。 */
+	readonly message: string;
+};
+/** 依頼を処理できなかったという応答。 */
 export type FailedResponse = {
 	readonly kind: "failed";
 	readonly reason: FailureReason;
 	readonly message: string;
 };
+
+/** 種目 A の計測 1 件の結果。 */
+export type RotationOutcome = RotationResponse | SolverFailedResponse;
+/** 種目 B の計測 1 件の結果。 */
+export type SearchOutcome = SearchResponse | SolverFailedResponse;
 
 export type BenchResponse =
 	| SolversResponse
@@ -108,6 +128,7 @@ export type BenchResponse =
 	| SearchResponse
 	| RotationAgreementResponse
 	| SearchAgreementResponse
+	| SolverFailedResponse
 	| FailedResponse;
 
 // ここから下は、Worker の境界を越えて届いた値の検証。
@@ -152,6 +173,12 @@ const unionOf =
 	(value): value is Value =>
 		guards.some((guard) => guard(value));
 
+/** null か、isValue を満たすか。 */
+const nullable =
+	<Value>(isValue: Guard<Value>): Guard<Value | null> =>
+	(value): value is Value | null =>
+		value === null || isValue(value);
+
 const isFacelets: Guard<FaceletString> = (value) =>
 	isString(value) && isFaceletString(value);
 const isMoves: Guard<MoveSequence> = (value) => value instanceof Uint8Array;
@@ -160,6 +187,10 @@ const isSolverRole: Guard<SolverRole> = literal("target", "negative-control");
 const isCubeWords: Guard<CubeWords> = objectOf({
 	corners: isBigint,
 	edges: isBigint,
+});
+const isNumberWords: Guard<NumberWords> = objectOf({
+	corners: isNumber,
+	edges: isNumber,
 });
 const isSearchResult: Guard<SearchResult> = objectOf({
 	found: isBoolean,
@@ -194,19 +225,47 @@ const isRotationAgreement: Guard<RotationAgreement> = objectOf({
 	facelets: isAgreement,
 	words: isAgreement,
 });
-const isRotationReport: Guard<RotationReport> = objectOf({
+const isReading: Guard<ExpectationReading> = literal(
+	"as-expected",
+	"contrary",
+	"undetermined",
+);
+const isRotationExpectation: Guard<RotationExpectation> = objectOf({
+	facelets: isFacelets,
+	words: isCubeWords,
+});
+
+/** 種目 A の報告のうち、役割によって型が変わらない項目。 */
+const ROTATION_REPORT_FIELDS = {
 	solverId: isString,
-	role: isSolverRole,
 	seed: isNumber,
 	length: isNumber,
 	iterations: isNumber,
 	timing: isTiming,
 	nsPerMove: isNumber,
-	facelets: isFacelets,
-	words: unionOf<CubeWords | null>(isCubeWords, (value) => value === null),
 	stable: isBoolean,
+	expected: nullable(isRotationExpectation),
 	expectation: isComparison,
+	reading: isReading,
+};
+const isTargetRotationReport: Guard<TargetRotationReport> = objectOf({
+	...ROTATION_REPORT_FIELDS,
+	role: literal("target"),
+	facelets: isFacelets,
+	words: nullable(isCubeWords),
 });
+// 負の対照の文字列は、フェイスレット文字列の形式を満たさないことがあるので、文字列かどうかだけを見る。
+const isNegativeControlRotationReport: Guard<NegativeControlRotationReport> =
+	objectOf({
+		...ROTATION_REPORT_FIELDS,
+		role: literal("negative-control"),
+		facelets: isString,
+		words: nullable(isNumberWords),
+	});
+const isRotationReport: Guard<RotationReport> = unionOf<RotationReport>(
+	isTargetRotationReport,
+	isNegativeControlRotationReport,
+);
 const isSearchReport: Guard<SearchReport> = objectOf({
 	solverId: isString,
 	scramble: isString,
@@ -218,6 +277,7 @@ const isSearchReport: Guard<SearchReport> = objectOf({
 	stable: isBoolean,
 	solutionValid: isBoolean,
 	expectation: isComparison,
+	reading: isReading,
 });
 
 const isSolverInfo: Guard<SolverInfo> = objectOf({
@@ -234,7 +294,6 @@ const isFailureReason: Guard<FailureReason> = literal(
 	"unsupported-event",
 	"unknown-input",
 	"invalid-request",
-	"solver-error",
 );
 
 /** 依頼の形をしているか。repeat は数であることだけを見て、値の正しさは依頼を処理する側が見る。 */
@@ -279,6 +338,12 @@ export const isBenchResponse: Guard<BenchResponse> = unionOf<BenchResponse>(
 		agreement: isRotationAgreement,
 	}),
 	objectOf({ kind: literal("search-agreement"), agreement: isAgreement }),
+	objectOf({
+		kind: literal("solver-failed"),
+		solverId: isString,
+		role: isSolverRole,
+		message: isString,
+	}),
 	objectOf({
 		kind: literal("failed"),
 		reason: isFailureReason,

@@ -1,6 +1,8 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type {
+	CubeWords,
 	NegativeControlSolver,
+	NumberWords,
 	Solver,
 	SolverId,
 	SolverRole,
@@ -58,9 +60,34 @@ describe("契約の型", () => {
 		expectTypeOf<NegativeControlSolver>().not.toHaveProperty("solveIddfs");
 	});
 
-	it("連続回転の出力は FaceletString で、素の string は返せない", () => {
-		expectTypeOf<Solver["applyMoves"]>().returns.toEqualTypeOf<FaceletString>();
-		expectTypeOf<() => string>().not.toExtend<Solver["applyMoves"]>();
+	it("対象ソルバーの連続回転の出力は FaceletString で、素の string は返せない", () => {
+		expectTypeOf<
+			TargetSolver["applyMoves"]
+		>().returns.toEqualTypeOf<FaceletString>();
+		expectTypeOf<() => string>().not.toExtend<TargetSolver["applyMoves"]>();
+	});
+
+	it("負の対照の連続回転の出力は、形式を検証していない string", () => {
+		expectTypeOf<
+			NegativeControlSolver["applyMoves"]
+		>().returns.toEqualTypeOf<string>();
+	});
+
+	it("拡張操作の出力は、対象ソルバーでは bigint 2 個、負の対照では number 2 個", () => {
+		expectTypeOf<
+			NonNullable<TargetSolver["applyMovesToWords"]>
+		>().returns.toEqualTypeOf<CubeWords>();
+		expectTypeOf<
+			NonNullable<NegativeControlSolver["applyMovesToWords"]>
+		>().returns.toEqualTypeOf<NumberWords>();
+		expectTypeOf<CubeWords>().toEqualTypeOf<{
+			readonly corners: bigint;
+			readonly edges: bigint;
+		}>();
+		expectTypeOf<NumberWords>().toEqualTypeOf<{
+			readonly corners: number;
+			readonly edges: number;
+		}>();
 	});
 
 	it("連続回転と拡張操作は、同じ入力（Move ID 列と反復回数）を取る", () => {

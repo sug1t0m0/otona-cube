@@ -5,6 +5,7 @@ import type {
 	RotationAgreement,
 	RotationResponse,
 	SearchResponse,
+	SolverFailedResponse,
 } from "../../workers/protocol.ts";
 import type { Job } from "./plan.ts";
 import type { LabClient, RunEvent } from "./run.ts";
@@ -25,7 +26,9 @@ const rotationOf = (solverId: string): RotationResponse => ({
 		facelets: SOLVED_FACELETS,
 		words: null,
 		stable: true,
-		expectation: { kind: "match" },
+		expected: null,
+		expectation: { kind: "no-expectation" },
+		reading: "undetermined",
 	},
 	environment: ENVIRONMENT,
 });
@@ -41,8 +44,15 @@ const searchOf = (solverId: string, scramble: string): SearchResponse => ({
 		stable: true,
 		solutionValid: true,
 		expectation: { kind: "match" },
+		reading: "as-expected",
 	},
 	environment: ENVIRONMENT,
+});
+const failureOf = (solverId: string): SolverFailedResponse => ({
+	kind: "solver-failed",
+	solverId,
+	role: "target",
+	message: "計算できません",
 });
 const AGREEMENT: Agreement = { kind: "agree", solverIds: ["a", "b"] };
 const ROTATION_AGREEMENT: RotationAgreement = {
@@ -83,19 +93,19 @@ describe("runJobs", () => {
 		await runJobs(JOBS, 3, createLab(), new AbortController().signal, notify);
 		expect(notify.mock.calls.map(([event]) => event)).toEqual([
 			{ kind: "job-started", index: 0 },
-			{ kind: "rotation-measured", response: rotationOf("a") },
+			{ kind: "rotation-measured", outcome: rotationOf("a") },
 			{ kind: "job-started", index: 1 },
-			{ kind: "rotation-measured", response: rotationOf("b") },
+			{ kind: "rotation-measured", outcome: rotationOf("b") },
 			{ kind: "job-started", index: 2 },
 			{ kind: "rotation-agreed", agreement: ROTATION_AGREEMENT },
 			{ kind: "job-started", index: 3 },
-			{ kind: "search-measured", response: searchOf("a", "U") },
+			{ kind: "search-measured", scramble: "U", outcome: searchOf("a", "U") },
 			{ kind: "job-started", index: 4 },
-			{ kind: "search-measured", response: searchOf("b", "U") },
+			{ kind: "search-measured", scramble: "U", outcome: searchOf("b", "U") },
 			{ kind: "job-started", index: 5 },
 			{ kind: "search-agreed", scramble: "U", agreement: AGREEMENT },
 			{ kind: "job-started", index: 6 },
-			{ kind: "search-measured", response: searchOf("a", "R") },
+			{ kind: "search-measured", scramble: "R", outcome: searchOf("a", "R") },
 			{ kind: "job-started", index: 7 },
 			{ kind: "search-agreed", scramble: "R", agreement: AGREEMENT },
 		]);
@@ -125,6 +135,42 @@ describe("runJobs", () => {
 		]);
 		expect(lab.checkSearchAgreement.mock.calls).toEqual([
 			[[searchOf("a", "U").report, searchOf("b", "U").report], { signal }],
+			[[searchOf("a", "R").report], { signal }],
+		]);
+	});
+
+	it("ソルバーの例外で終わった計測は、結果として知らせ、残りを続ける", async () => {
+		const lab = createLab();
+		const notify = vi.fn<(event: RunEvent) => void>();
+		lab.measureRotation.mockResolvedValueOnce(failureOf("a"));
+		lab.measureSearch.mockResolvedValueOnce(failureOf("a"));
+		await runJobs(JOBS, 1, lab, new AbortController().signal, notify);
+		const events = notify.mock.calls.map(([event]) => event);
+		expect(events).toContainEqual({
+			kind: "rotation-measured",
+			outcome: failureOf("a"),
+		});
+		expect(events).toContainEqual({
+			kind: "search-measured",
+			scramble: "U",
+			outcome: failureOf("a"),
+		});
+		expect(events.filter(({ kind }) => kind === "job-started")).toHaveLength(
+			JOBS.length,
+		);
+	});
+
+	it("相互の比較には、例外で終わった計測を渡さない", async () => {
+		const lab = createLab();
+		const { signal } = new AbortController();
+		lab.measureRotation.mockResolvedValueOnce(failureOf("a"));
+		lab.measureSearch.mockResolvedValueOnce(failureOf("a"));
+		await runJobs(JOBS, 1, lab, signal, () => {});
+		expect(lab.checkRotationAgreement.mock.calls).toEqual([
+			[[rotationOf("b").report], { signal }],
+		]);
+		expect(lab.checkSearchAgreement.mock.calls).toEqual([
+			[[searchOf("b", "U").report], { signal }],
 			[[searchOf("a", "R").report], { signal }],
 		]);
 	});

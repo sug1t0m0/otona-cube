@@ -12,11 +12,18 @@ import {
 	crossCheckRotation,
 	crossCheckSearch,
 	isSolutionValid,
+	readComparison,
 	sameMoves,
 	sameSearchResult,
 	sameWords,
 } from "./judge.ts";
-import type { RotationReport, SearchReport } from "./report.ts";
+import type {
+	Comparison,
+	ExpectationReading,
+	NegativeControlRotationReport,
+	SearchReport,
+	TargetRotationReport,
+} from "./report.ts";
 
 const OTHER_FACELETS = toFaceletString("URFDLB".repeat(9));
 const OTHER_CORNERS = { ...SOLVED_WORDS, corners: 1n };
@@ -37,8 +44,8 @@ const TIMING = { samplesMs: [1], medianMs: 1, minMs: 1 };
 
 const rotationReport = (
 	solverId: string,
-	overrides: Partial<RotationReport> = {},
-): RotationReport => ({
+	overrides: Partial<TargetRotationReport> = {},
+): TargetRotationReport => ({
 	solverId,
 	role: "target",
 	seed: 1,
@@ -49,7 +56,9 @@ const rotationReport = (
 	facelets: SOLVED_FACELETS,
 	words: SOLVED_WORDS,
 	stable: true,
-	expectation: { kind: "match" },
+	expected: null,
+	expectation: { kind: "no-expectation" },
+	reading: "undetermined",
 	...overrides,
 });
 
@@ -66,6 +75,7 @@ const searchReport = (
 	stable: true,
 	solutionValid: true,
 	expectation: { kind: "match" },
+	reading: "as-expected",
 	...overrides,
 });
 
@@ -143,6 +153,79 @@ describe("compareRotation", () => {
 
 	it("期待値がなければ「期待値なし」", () => {
 		expect(compareRotation(expected, null)).toEqual({ kind: "no-expectation" });
+	});
+});
+
+describe("compareRotation（負の対照の出力）", () => {
+	const MATCH = { kind: "match" };
+	const CORNERS = { kind: "mismatch", differences: ["corners"] };
+	/** corners だけを変えて照合する。edges とフェイスレットは一致させておく。 */
+	const compareCorners = (output: number, expected: bigint) =>
+		compareRotation(
+			{ facelets: SOLVED_FACELETS, words: { corners: output, edges: 0 } },
+			{ facelets: SOLVED_FACELETS, words: { corners: expected, edges: 0n } },
+		);
+
+	it("フェイスレットの形式を満たさない文字列も、文字列として比べる", () => {
+		expect(
+			compareRotation(
+				{ facelets: "?".repeat(54), words: null },
+				{ facelets: SOLVED_FACELETS, words: SOLVED_WORDS },
+			),
+		).toEqual({ kind: "mismatch", differences: ["facelets"] });
+	});
+
+	it.each<[number, bigint]>([
+		[0, 0n],
+		[-0, 0n],
+		[5, 5n],
+		[2 ** 53, 2n ** 53n],
+		[2 ** 63, 2n ** 63n],
+	])("number の %d は、数学的に等しい整数と一致する", (output, expected) => {
+		expect(compareCorners(output, expected)).toEqual(MATCH);
+	});
+
+	it("期待値を number に丸めると等しくなる値も、不一致とする", () => {
+		const expected = 2n ** 53n + 1n;
+		// 期待値を number に変換すると、2^53 に丸められて出力と等しくなってしまう。
+		expect(Number(expected)).toBe(2 ** 53);
+		expect(compareCorners(2 ** 53, expected)).toEqual(CORNERS);
+	});
+
+	it("符号が反転した値を、下位のビットが同じでも不一致とする", () => {
+		expect(compareCorners(-1, 2n ** 32n - 1n)).toEqual(CORNERS);
+		expect(compareCorners(-1, 2n ** 64n - 1n)).toEqual(CORNERS);
+	});
+
+	it.each([
+		0.5,
+		Number.NaN,
+		Number.POSITIVE_INFINITY,
+		Number.NEGATIVE_INFINITY,
+	])("整数でない %d は、例外にせず不一致とする", (output) => {
+		expect(compareCorners(output, 0n)).toEqual(CORNERS);
+	});
+
+	it("corners と edges を、取り違えずに比べる", () => {
+		expect(
+			compareRotation(
+				{ facelets: SOLVED_FACELETS, words: { corners: 1, edges: 3 } },
+				{ facelets: SOLVED_FACELETS, words: { corners: 1n, edges: 2n } },
+			),
+		).toEqual({ kind: "mismatch", differences: ["edges"] });
+	});
+});
+
+describe("readComparison", () => {
+	const MISMATCH: Comparison = { kind: "mismatch", differences: ["facelets"] };
+
+	it.each<[Comparison, ExpectationReading, ExpectationReading]>([
+		[{ kind: "match" }, "as-expected", "contrary"],
+		[MISMATCH, "contrary", "as-expected"],
+		[{ kind: "no-expectation" }, "undetermined", "undetermined"],
+	])("$kind の読み方は、役割によって決まる", (comparison, target, control) => {
+		expect(readComparison("target", comparison)).toBe(target);
+		expect(readComparison("negative-control", comparison)).toBe(control);
 	});
 });
 
@@ -229,11 +312,12 @@ describe("crossCheckRotation", () => {
 	});
 
 	it("負の対照は比べない", () => {
-		const control = rotationReport("control", {
+		const control: NegativeControlRotationReport = {
+			...rotationReport("control"),
 			role: "negative-control",
-			facelets: OTHER_FACELETS,
-			words: OTHER_EDGES,
-		});
+			facelets: "?".repeat(54),
+			words: { corners: -1, edges: 0.5 },
+		};
 		expect(
 			crossCheckRotation([rotationReport("a"), control, rotationReport("b")]),
 		).toEqual({
@@ -285,7 +369,7 @@ describe("canCrossCheckRotation", () => {
 		expect(canCrossCheckRotation([first, rotationReport("b")])).toBe(true);
 	});
 
-	it.each<[string, RotationReport]>([
+	it.each<[string, TargetRotationReport]>([
 		["シードが違う", rotationReport("b", { seed: 2 })],
 		["長さが違う", rotationReport("b", { length: 11 })],
 		["反復回数が違う", rotationReport("b", { iterations: 3 })],

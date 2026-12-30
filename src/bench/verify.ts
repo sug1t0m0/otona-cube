@@ -7,9 +7,7 @@ import {
 	ROTATION_VECTORS,
 	SEARCH_VECTORS,
 } from "../domain/vectors.ts";
-import type { RotationExpectation } from "./input.ts";
 import { rotationBenchInputs, verificationInputs } from "./input.ts";
-import type { RotationOutput } from "./judge.ts";
 import {
 	agreementOf,
 	compareRotation,
@@ -18,7 +16,7 @@ import {
 	sameSearchResult,
 	sameWords,
 } from "./judge.ts";
-import type { Agreement, Comparison } from "./report.ts";
+import type { Agreement, Comparison, RotationExpectation } from "./report.ts";
 
 type RotationCase = {
 	readonly name: string;
@@ -71,7 +69,7 @@ export const verifySolvers = async (
 
 	const rotationFindings = rotationCases().flatMap((testCase) => {
 		const outputs = targets.map((solver) => {
-			const output: RotationOutput = {
+			const output = {
 				facelets: solver.applyMoves(testCase.moves, testCase.iterations),
 				words:
 					solver.applyMovesToWords?.(testCase.moves, testCase.iterations) ??

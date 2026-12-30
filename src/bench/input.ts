@@ -3,10 +3,7 @@
 import { toFaceletString } from "../domain/facelet.ts";
 import type { MoveSequence } from "../domain/move.ts";
 import { MOVE_COUNT } from "../domain/move.ts";
-import type { RotationVector } from "../domain/vectors.ts";
-
-/** 連続回転の期待値。domain の RotationVector も、この形を満たす。 */
-export type RotationExpectation = Pick<RotationVector, "facelets" | "words">;
+import type { RotationExpectation } from "./report.ts";
 
 /** 生成した列と、その期待値。 */
 export type RotationInput = {

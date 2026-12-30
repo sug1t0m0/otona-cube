@@ -1,23 +1,30 @@
 // 等価性検証の 4 つの判定（docs/experiments/README.md 3.3）。
 
-import type { CubeWords, SearchResult, Solver } from "../domain/contract.ts";
-import type { FaceletString } from "../domain/facelet.ts";
+import type {
+	CubeWords,
+	NumberWords,
+	SearchResult,
+	SolverRole,
+	TargetSolver,
+} from "../domain/contract.ts";
 import { SOLVED_FACELETS } from "../domain/facelet.ts";
 import type { MoveSequence } from "../domain/move.ts";
 import { isMoveId } from "../domain/move.ts";
-import type { RotationExpectation } from "./input.ts";
 import type {
 	Agreement,
 	Comparison,
 	Difference,
+	ExpectationReading,
 	RotationAgreement,
+	RotationExpectation,
 	RotationReport,
 	SearchReport,
 } from "./report.ts";
 
+/** 連続回転の出力。対象ソルバーのものも、負の対照のものも渡せる。 */
 export type RotationOutput = {
-	readonly facelets: FaceletString;
-	readonly words: CubeWords | null;
+	readonly facelets: string;
+	readonly words: CubeWords | NumberWords | null;
 };
 
 export const sameMoves = (a: MoveSequence, b: MoveSequence): boolean =>
@@ -42,6 +49,15 @@ const toComparison = (
 		: { kind: "mismatch", differences };
 };
 
+/**
+ * 出力した値が、期待値の整数と数学的に等しいか。
+ * 期待値を number に変換して比べることはしない。2^53 を超える整数は丸められ、異なる値が等しくなりうる。
+ */
+const equalsInteger = (value: bigint | number, expected: bigint): boolean =>
+	typeof value === "bigint"
+		? value === expected
+		: Number.isInteger(value) && BigInt(value) === expected;
+
 /** 期待値との照合（連続回転）。拡張操作を持たない出力では、2 ワードを比べない。 */
 export const compareRotation = (
 	output: RotationOutput,
@@ -54,11 +70,12 @@ export const compareRotation = (
 				[
 					"corners",
 					output.words === null ||
-						output.words.corners === expected.words.corners,
+						equalsInteger(output.words.corners, expected.words.corners),
 				],
 				[
 					"edges",
-					output.words === null || output.words.edges === expected.words.edges,
+					output.words === null ||
+						equalsInteger(output.words.edges, expected.words.edges),
 				],
 			]);
 
@@ -74,6 +91,27 @@ export const compareSearch = (
 				["solution", sameMoves(result.solution, expected.solution)],
 				["visitedNodes", result.visitedNodes === expected.visitedNodes],
 			]);
+
+const READINGS = {
+	target: {
+		match: "as-expected",
+		mismatch: "contrary",
+		"no-expectation": "undetermined",
+	},
+	"negative-control": {
+		match: "contrary",
+		mismatch: "as-expected",
+		"no-expectation": "undetermined",
+	},
+} satisfies Readonly<
+	Record<SolverRole, Readonly<Record<Comparison["kind"], ExpectationReading>>>
+>;
+
+/** 照合の結果の読み方。負の対照では、不一致が期待どおりになる。 */
+export const readComparison = (
+	role: SolverRole,
+	comparison: Comparison,
+): ExpectationReading => READINGS[role][comparison.kind];
 
 type Entry<Output> = { readonly solverId: string; readonly output: Output };
 
@@ -166,7 +204,7 @@ export const crossCheckSearch = (reports: readonly SearchReport[]): Agreement =>
  * found が false のときは、確かめる解がないので妥当とする。
  */
 export const isSolutionValid = (
-	solver: Pick<Solver, "applyMoves">,
+	solver: Pick<TargetSolver, "applyMoves">,
 	scramble: MoveSequence,
 	result: SearchResult,
 ): boolean =>

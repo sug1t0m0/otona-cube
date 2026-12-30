@@ -4,10 +4,10 @@ import type * as client from "../../workers/client.ts";
 import type {
 	Agreement,
 	RotationAgreement,
+	RotationOutcome,
 	RotationReport,
-	RotationResponse,
+	SearchOutcome,
 	SearchReport,
-	SearchResponse,
 } from "../../workers/protocol.ts";
 import type { Job } from "./plan.ts";
 
@@ -23,8 +23,12 @@ export type LabClient = Pick<
 /** 実行の途中経過。画面の状態を更新するのに使う。 */
 export type RunEvent =
 	| { readonly kind: "job-started"; readonly index: number }
-	| { readonly kind: "rotation-measured"; readonly response: RotationResponse }
-	| { readonly kind: "search-measured"; readonly response: SearchResponse }
+	| { readonly kind: "rotation-measured"; readonly outcome: RotationOutcome }
+	| {
+			readonly kind: "search-measured";
+			readonly scramble: string;
+			readonly outcome: SearchOutcome;
+	  }
 	| { readonly kind: "rotation-agreed"; readonly agreement: RotationAgreement }
 	| {
 			readonly kind: "search-agreed";
@@ -32,7 +36,7 @@ export type RunEvent =
 			readonly agreement: Agreement;
 	  };
 
-/** 相互の比較に渡すために、計測の結果を集めておく。 */
+/** 相互の比較に渡すために、計測の結果を集めておく。例外で終わった計測は含めない。 */
 type Collected = {
 	readonly rotations: readonly RotationReport[];
 	readonly searches: readonly SearchReport[];
@@ -40,7 +44,8 @@ type Collected = {
 
 /**
  * 依頼を先頭から順に、1 件ずつ実行する。前の依頼が終わるまで、次を送らない。
- * 失敗または中止で、残りを実行せずに終わる（Promise は失敗する）。
+ * ソルバーの例外で終わった計測は、結果として知らせ、残りを続ける。
+ * それ以外の失敗と中止では、残りを実行せずに終わる（Promise は失敗する）。
  */
 export const runJobs = (
 	jobs: readonly Job[],
@@ -56,16 +61,18 @@ export const runJobs = (
 	): Promise<Collected> => {
 		switch (job.kind) {
 			case "rotation": {
-				const response = await lab.measureRotation(
+				const outcome = await lab.measureRotation(
 					job.solverId,
 					repeat,
 					options,
 				);
-				notify({ kind: "rotation-measured", response });
-				return {
-					...collected,
-					rotations: [...collected.rotations, response.report],
-				};
+				notify({ kind: "rotation-measured", outcome });
+				return outcome.kind === "solver-failed"
+					? collected
+					: {
+							...collected,
+							rotations: [...collected.rotations, outcome.report],
+						};
 			}
 			case "rotation-agreement": {
 				const agreement = await lab.checkRotationAgreement(
@@ -76,17 +83,19 @@ export const runJobs = (
 				return collected;
 			}
 			case "search": {
-				const response = await lab.measureSearch(
+				const outcome = await lab.measureSearch(
 					job.solverId,
 					job.scramble,
 					repeat,
 					options,
 				);
-				notify({ kind: "search-measured", response });
-				return {
-					...collected,
-					searches: [...collected.searches, response.report],
-				};
+				notify({ kind: "search-measured", scramble: job.scramble, outcome });
+				return outcome.kind === "solver-failed"
+					? collected
+					: {
+							...collected,
+							searches: [...collected.searches, outcome.report],
+						};
 			}
 			case "search-agreement": {
 				const agreement = await lab.checkSearchAgreement(

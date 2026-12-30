@@ -5,7 +5,6 @@ import type {
 	NegativeControlSolver,
 	TargetSolver,
 } from "../domain/contract.ts";
-import { SOLVED_FACELETS } from "../domain/facelet.ts";
 import { BENCH_SEARCH_VECTORS } from "../domain/vectors.ts";
 import type { HandlerContext } from "./handler.ts";
 import {
@@ -14,13 +13,24 @@ import {
 	selectSolvers,
 } from "./handler.ts";
 import type { BenchRequest, RotationReport, SearchReport } from "./protocol.ts";
+import { isBenchResponse } from "./protocol.ts";
 
 const standIn = createStandIn();
+const BROKEN_FACELETS = "?".repeat(54);
+const BROKEN_WORDS = { corners: -1, edges: 0.5 };
 const control: NegativeControlSolver = {
 	id: "control",
 	role: "negative-control",
 	prepare: () => Promise.resolve(),
-	applyMoves: () => SOLVED_FACELETS,
+	applyMoves: () => BROKEN_FACELETS,
+	applyMovesToWords: () => BROKEN_WORDS,
+};
+/** 拡張操作を持たず、準備に失敗する負の対照。 */
+const unpreparedControl: NegativeControlSolver = {
+	id: "unprepared-control",
+	role: "negative-control",
+	prepare: () => Promise.reject(new Error("準備できません")),
+	applyMoves: () => BROKEN_FACELETS,
 };
 /** 操作が例外を投げるソルバー。 */
 const throwing: TargetSolver = {
@@ -33,6 +43,14 @@ const throwing: TargetSolver = {
 		throw "文字列の例外";
 	},
 };
+/** 連続回転は終わるが、拡張操作が例外を投げるソルバー。 */
+const wordsThrowing: TargetSolver = {
+	...standIn,
+	id: "words-throwing",
+	applyMovesToWords: () => {
+		throw new Error("2 ワードを計算できません");
+	},
+};
 /** 準備に失敗するソルバー。 */
 const unprepared: TargetSolver = {
 	...standIn,
@@ -42,7 +60,7 @@ const unprepared: TargetSolver = {
 
 const ENVIRONMENT = { crossOriginIsolated: true, userAgent: "test" };
 const context: HandlerContext = {
-	solvers: [standIn, control, throwing, unprepared],
+	solvers: [standIn, control, throwing, unprepared, unpreparedControl],
 	clock: () => 0,
 	environment: ENVIRONMENT,
 };
@@ -91,9 +109,14 @@ describe("list-solvers", () => {
 			kind: "solvers",
 			solvers: [
 				{ id: "stand-in", role: "target", hasWords: true },
-				{ id: "control", role: "negative-control", hasWords: false },
+				{ id: "control", role: "negative-control", hasWords: true },
 				{ id: "throwing", role: "target", hasWords: true },
 				{ id: "unprepared", role: "target", hasWords: true },
+				{
+					id: "unprepared-control",
+					role: "negative-control",
+					hasWords: false,
+				},
 			],
 		});
 	});
@@ -119,23 +142,50 @@ describe("run-rotation", () => {
 				timing: { samplesMs: [4, 2], medianMs: 3, minMs: 2 },
 				facelets: ROTATION_EXPECTED.bench.facelets,
 				words: ROTATION_EXPECTED.bench.words,
+				expected: ROTATION_EXPECTED.bench,
 				expectation: { kind: "match" },
+				reading: "as-expected",
 			},
 			environment: ENVIRONMENT,
 		});
 	});
 
-	it("負の対照も計測し、不一致を結果として返す", async () => {
-		expect(
-			await ask({ kind: "run-rotation", solverId: "control", repeat: 1 }),
-		).toMatchObject({
+	it("負の対照も計測し、破綻した出力と、期待どおりの不一致を、結果として返す", async () => {
+		const response = await ask({
+			kind: "run-rotation",
+			solverId: "control",
+			repeat: 1,
+		});
+		expect(response).toMatchObject({
 			kind: "rotation",
 			report: {
 				role: "negative-control",
-				words: null,
-				expectation: { kind: "mismatch", differences: ["facelets"] },
+				facelets: BROKEN_FACELETS,
+				words: BROKEN_WORDS,
+				expected: ROTATION_EXPECTED.bench,
+				expectation: {
+					kind: "mismatch",
+					differences: ["facelets", "corners", "edges"],
+				},
+				reading: "as-expected",
 			},
 		});
+		// 受け取る側の検証も通る。
+		expect(isBenchResponse(structuredClone(response))).toBe(true);
+	});
+});
+
+it("どの計測も例外で終わり、比べる結果が 1 つもなければ、失敗ではなく比較不能を返す", async () => {
+	expect(await ask({ kind: "cross-check-rotation", reports: [] })).toEqual({
+		kind: "rotation-agreement",
+		agreement: {
+			facelets: { kind: "not-comparable" },
+			words: { kind: "not-comparable" },
+		},
+	});
+	expect(await ask({ kind: "cross-check-search", reports: [] })).toEqual({
+		kind: "search-agreement",
+		agreement: { kind: "not-comparable" },
 	});
 });
 
@@ -280,20 +330,64 @@ describe("失敗の応答", () => {
 		});
 	});
 
-	it("操作や準備の例外は solver-error", async () => {
-		const failed = { kind: "failed", reason: "solver-error" };
+	it("操作や準備の例外は、ほかの失敗と区別し、失敗した計測として返す", async () => {
 		expect(await ask({ ...rotation, solverId: "throwing" })).toEqual({
-			...failed,
+			kind: "solver-failed",
+			solverId: "throwing",
+			role: "target",
 			message: "計算できません",
 		});
 		expect(await ask({ ...search, solverId: "throwing" })).toEqual({
-			...failed,
+			kind: "solver-failed",
+			solverId: "throwing",
+			role: "target",
 			message: "文字列の例外",
 		});
-		expect(await ask({ ...rotation, solverId: "unprepared" })).toEqual({
-			...failed,
+		expect(await ask({ ...search, solverId: "unprepared" })).toEqual({
+			kind: "solver-failed",
+			solverId: "unprepared",
+			role: "target",
 			message: "準備できません",
 		});
+		expect(await ask({ ...rotation, solverId: "unprepared-control" })).toEqual({
+			kind: "solver-failed",
+			solverId: "unprepared-control",
+			role: "negative-control",
+			message: "準備できません",
+		});
+	});
+
+	it("拡張操作の例外も、連続回転が終わった後であっても、失敗した計測として返す", async () => {
+		expect(
+			await handleRequest(
+				{ ...rotation, solverId: "words-throwing" },
+				{ ...context, solvers: [wordsThrowing] },
+			),
+		).toEqual({
+			kind: "solver-failed",
+			solverId: "words-throwing",
+			role: "target",
+			message: "2 ワードを計算できません",
+		});
+	});
+
+	it("計測の外で起きた想定外の例外は、ソルバーの例外として扱わない", async () => {
+		const error = new Error("一覧を読めません");
+		const broken: HandlerContext = {
+			...context,
+			get solvers(): HandlerContext["solvers"] {
+				throw error;
+			},
+		};
+		const send = vi.fn();
+		const reportFailure = vi.fn();
+		await createMessageListener(
+			broken,
+			send,
+			reportFailure,
+		)({ data: { kind: "list-solvers" } });
+		expect(send).not.toHaveBeenCalled();
+		expect(reportFailure.mock.calls).toEqual([[error]]);
 	});
 });
 
@@ -420,6 +514,8 @@ it("依頼と応答は、どの種類も構造化複製で変わらない", asyn
 		{ kind: "cross-check-rotation", reports: [await rotationReport()] },
 		{ kind: "cross-check-search", reports: [await searchReport()] },
 		{ kind: "run-rotation", solverId: "none", repeat: 1 },
+		{ kind: "run-rotation", solverId: "control", repeat: 1 },
+		{ kind: "run-rotation", solverId: "throwing", repeat: 1 },
 	];
 	const responses = await Promise.all(requests.map(ask));
 	expect(responses.map(({ kind }) => kind)).toEqual([
@@ -429,6 +525,8 @@ it("依頼と応答は、どの種類も構造化複製で変わらない", asyn
 		"rotation-agreement",
 		"search-agreement",
 		"failed",
+		"rotation",
+		"solver-failed",
 	]);
 	expect(structuredClone(requests)).toEqual(requests);
 	expect(structuredClone(responses)).toEqual(responses);

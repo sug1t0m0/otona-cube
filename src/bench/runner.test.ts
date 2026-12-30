@@ -106,7 +106,9 @@ describe("runRotation", () => {
 			facelets: ROTATION_EXPECTED.bench.facelets,
 			words: ROTATION_EXPECTED.bench.words,
 			stable: true,
+			expected: ROTATION_EXPECTED.bench,
 			expectation: { kind: "match" },
+			reading: "as-expected",
 		});
 		// 中央値 3 ミリ秒 ÷ 1,000 万手。
 		expect(nsPerMove).toBeCloseTo(0.3, 12);
@@ -135,6 +137,53 @@ describe("runRotation", () => {
 		expect(report.stable).toBe(false);
 		expect(report.facelets).toBe(ROTATION_EXPECTED.bench.facelets);
 		expect(report.expectation).toEqual({ kind: "match" });
+	});
+
+	it("負の対照の出力を、文字列と number のまま報告し、不一致を期待どおりと読む", async () => {
+		const broken = "?".repeat(54);
+		const words = { corners: -1, edges: 2 ** 60 };
+		const control: NegativeControlSolver = {
+			id: "control",
+			role: "negative-control",
+			prepare: () => Promise.resolve(),
+			applyMoves: () => broken,
+			applyMovesToWords: () => words,
+		};
+		expect(await runRotation(control, bench, 2, () => 0)).toMatchObject({
+			solverId: "control",
+			role: "negative-control",
+			facelets: broken,
+			words,
+			stable: true,
+			expected: ROTATION_EXPECTED.bench,
+			expectation: {
+				kind: "mismatch",
+				differences: ["facelets", "corners", "edges"],
+			},
+			reading: "as-expected",
+		});
+	});
+
+	it("負の対照が期待値と一致したら、期待に反すると読む", async () => {
+		const control: NegativeControlSolver = {
+			id: "control",
+			role: "negative-control",
+			prepare: () => Promise.resolve(),
+			applyMoves: () => ROTATION_EXPECTED.bench.facelets,
+		};
+		expect(await runRotation(control, bench, 1, () => 0)).toMatchObject({
+			expectation: { kind: "match" },
+			reading: "contrary",
+		});
+	});
+
+	it("期待値のない入力では、期待値を null とし、判断しない", async () => {
+		const input = { ...bench, expected: null };
+		expect(await runRotation(standIn, input, 1, () => 0)).toMatchObject({
+			expected: null,
+			expectation: { kind: "no-expectation" },
+			reading: "undetermined",
+		});
 	});
 
 	it("拡張操作を持たない負の対照も計測でき、不一致を報告する", async () => {
@@ -188,6 +237,17 @@ describe("runSearch", () => {
 			stable: true,
 			solutionValid: true,
 			expectation: { kind: "match" },
+			reading: "as-expected",
+		});
+	});
+
+	it("期待値と異なる結果を、期待に反すると読む", async () => {
+		const solveIddfs = () => ({ ...SEARCH.expected, visitedNodes: 1 });
+		expect(
+			await runSearch({ ...standIn, solveIddfs }, SEARCH, 1, () => 0),
+		).toMatchObject({
+			expectation: { kind: "mismatch", differences: ["visitedNodes"] },
+			reading: "contrary",
 		});
 	});
 
