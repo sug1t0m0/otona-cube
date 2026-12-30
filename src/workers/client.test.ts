@@ -19,6 +19,7 @@ import type {
 	RotationResponse,
 	SearchAgreementResponse,
 	SearchResponse,
+	SolverFailedResponse,
 	SolversResponse,
 } from "./protocol.ts";
 
@@ -61,7 +62,9 @@ const ROTATION: RotationResponse = {
 		facelets: SOLVED_FACELETS,
 		words: null,
 		stable: true,
-		expectation: { kind: "match" },
+		expected: null,
+		expectation: { kind: "no-expectation" },
+		reading: "undetermined",
 	},
 	environment: ENVIRONMENT,
 };
@@ -77,6 +80,7 @@ const SEARCH: SearchResponse = {
 		stable: true,
 		solutionValid: true,
 		expectation: { kind: "match" },
+		reading: "as-expected",
 	},
 	environment: ENVIRONMENT,
 };
@@ -90,6 +94,13 @@ const ROTATION_AGREEMENT: RotationAgreementResponse = {
 const SEARCH_AGREEMENT: SearchAgreementResponse = {
 	kind: "search-agreement",
 	agreement: { kind: "disagree", groups: [["a"], ["b"]] },
+};
+
+const SOLVER_FAILED: SolverFailedResponse = {
+	kind: "solver-failed",
+	solverId: "a",
+	role: "target",
+	message: "計算できません",
 };
 
 type Case = {
@@ -155,12 +166,12 @@ describe.each(CASES)("$name", ({ call, request, response, result }) => {
 		const promise = call({ spawn });
 		const failed: BenchResponse = {
 			kind: "failed",
-			reason: "solver-error",
-			message: "計算できません",
+			reason: "unknown-solver",
+			message: "一覧にないソルバーです",
 		};
 		emit("message", { data: failed });
 		await expect(promise).rejects.toMatchObject({
-			message: "計算できません",
+			message: "一覧にないソルバーです",
 			cause: failed,
 		});
 		expect(terminate).toHaveBeenCalledTimes(1);
@@ -183,6 +194,35 @@ describe.each(CASES)("$name", ({ call, request, response, result }) => {
 				expect(terminate).toHaveBeenCalledTimes(1);
 			}),
 		);
+	});
+});
+
+describe("ソルバーの例外で終わった計測", () => {
+	const measures = CASES.filter(({ name }) => name.startsWith("measure"));
+	const others = CASES.filter(({ name }) => !name.startsWith("measure"));
+
+	it("計測の関数では、失敗にせず、結果として返す", async () => {
+		expect(measures).toHaveLength(2);
+		for (const { call } of measures) {
+			const { spawn, terminate, emit } = createFakeWorker();
+			const promise = call({ spawn });
+			emit("message", { data: SOLVER_FAILED });
+			await expect(promise).resolves.toEqual(SOLVER_FAILED);
+			expect(terminate).toHaveBeenCalledTimes(1);
+		}
+	});
+
+	it("計測ではない依頼への応答としては、失敗にする", async () => {
+		expect(others).toHaveLength(3);
+		for (const { call } of others) {
+			const { spawn, emit } = createFakeWorker();
+			const promise = call({ spawn });
+			emit("message", { data: SOLVER_FAILED });
+			await expect(promise).rejects.toMatchObject({
+				message: "計算できません",
+				cause: SOLVER_FAILED,
+			});
+		}
 	});
 });
 

@@ -1,25 +1,37 @@
 // 種目 A と種目 B の計測（docs/experiments/README.md 4.1）。
 
-import type { Solver, TargetSolver } from "../domain/contract.ts";
+import type {
+	CubeWords,
+	NumberWords,
+	Solver,
+	SolverCommon,
+	SolverRole,
+	TargetSolver,
+} from "../domain/contract.ts";
 import type { SearchVector } from "../domain/vectors.ts";
 import type { RotationInput } from "./input.ts";
 import {
 	compareRotation,
 	compareSearch,
 	isSolutionValid,
+	readComparison,
 	sameSearchResult,
 } from "./judge.ts";
 import type { RotationReport, SearchReport } from "./report.ts";
 import type { Clock } from "./timing.ts";
 import { measure } from "./timing.ts";
 
-/** 種目 A。準備、拡張操作、判定は計測区間の外で行う。 */
-export const runRotation = async (
-	solver: Solver,
+/** 種目 A の計測の本体。出力の型は、渡したソルバーの契約のままにする。 */
+const measureRotation = async <
+	Role extends SolverRole,
+	Facelets extends string,
+	Words extends CubeWords | NumberWords,
+>(
+	solver: SolverCommon<Facelets, Words> & { readonly role: Role },
 	input: RotationInput,
 	repeat: number,
 	clock: Clock,
-): Promise<RotationReport> => {
+) => {
 	await solver.prepare();
 	const { moves, iterations } = input;
 	const { outputs, timing } = measure(
@@ -29,6 +41,8 @@ export const runRotation = async (
 	);
 	const facelets = outputs[0];
 	const words = solver.applyMovesToWords?.(moves, iterations) ?? null;
+	const { expected } = input;
+	const expectation = compareRotation({ facelets, words }, expected);
 	return {
 		solverId: solver.id,
 		role: solver.role,
@@ -40,9 +54,23 @@ export const runRotation = async (
 		facelets,
 		words,
 		stable: outputs.every((output) => output === facelets),
-		expectation: compareRotation({ facelets, words }, input.expected),
+		expected,
+		expectation,
+		reading: readComparison(solver.role, expectation),
 	};
 };
+
+/** 種目 A。準備、拡張操作、判定は計測区間の外で行う。 */
+export const runRotation = (
+	solver: Solver,
+	input: RotationInput,
+	repeat: number,
+	clock: Clock,
+): Promise<RotationReport> =>
+	// 呼び出しは同じだが、分けて書くと、役割ごとに出力の型が決まる。
+	solver.role === "target"
+		? measureRotation(solver, input, repeat, clock)
+		: measureRotation(solver, input, repeat, clock);
 
 /** 種目 B。IDDFS を持つ対象ソルバーだけを受け取る。 */
 export const runSearch = async (
@@ -58,6 +86,8 @@ export const runSearch = async (
 		clock,
 	);
 	const result = outputs[0];
+	const solutionValid = isSolutionValid(solver, vector.moves, result);
+	const expectation = compareSearch(result, vector.expected);
 	return {
 		solverId: solver.id,
 		scramble: vector.scramble,
@@ -66,7 +96,8 @@ export const runSearch = async (
 		nodesPerSecond: result.visitedNodes / (timing.medianMs / 1000),
 		result,
 		stable: outputs.every((output) => sameSearchResult(output, result)),
-		solutionValid: isSolutionValid(solver, vector.moves, result),
-		expectation: compareSearch(result, vector.expected),
+		solutionValid,
+		expectation,
+		reading: readComparison(solver.role, expectation),
 	};
 };

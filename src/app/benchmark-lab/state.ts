@@ -4,8 +4,8 @@ import { BENCH_SEARCH_VECTORS } from "../../domain/vectors.ts";
 import type {
 	Agreement,
 	RotationAgreement,
-	RotationResponse,
-	SearchResponse,
+	RotationOutcome,
+	SearchOutcome,
 	SolverInfo,
 	WorkerEnvironment,
 } from "../../workers/protocol.ts";
@@ -29,6 +29,12 @@ export type RunStatus =
 	| { readonly kind: "aborted" }
 	| { readonly kind: "failed"; readonly message: string };
 
+/** 種目 B の計測 1 件の結果と、その入力。 */
+export type SearchEntry = {
+	readonly scramble: string;
+	readonly outcome: SearchOutcome;
+};
+
 export type SearchAgreement = {
 	readonly scramble: string;
 	readonly agreement: Agreement;
@@ -38,9 +44,9 @@ export type LabState = {
 	readonly solvers: SolverList;
 	readonly selection: Selection;
 	readonly status: RunStatus;
-	readonly rotations: readonly RotationResponse[];
+	readonly rotations: readonly RotationOutcome[];
 	readonly rotationAgreement: RotationAgreement | null;
-	readonly searches: readonly SearchResponse[];
+	readonly searches: readonly SearchEntry[];
 	readonly searchAgreements: readonly SearchAgreement[];
 };
 
@@ -120,11 +126,17 @@ export const reduce = (state: LabState, action: LabAction): LabState => {
 				? { ...state, status: { ...state.status, current: action.index } }
 				: state;
 		case "rotation-measured":
-			return { ...state, rotations: [...state.rotations, action.response] };
+			return { ...state, rotations: [...state.rotations, action.outcome] };
 		case "rotation-agreed":
 			return { ...state, rotationAgreement: action.agreement };
 		case "search-measured":
-			return { ...state, searches: [...state.searches, action.response] };
+			return {
+				...state,
+				searches: [
+					...state.searches,
+					{ scramble: action.scramble, outcome: action.outcome },
+				],
+			};
 		case "search-agreed":
 			return {
 				...state,
@@ -148,10 +160,13 @@ export type MeasurementConditions = WorkerEnvironment & {
 	readonly repeat: number;
 };
 
-/** 表示中の結果の計測条件。まだ計測していなければ null。 */
+/** 表示中の結果の計測条件。計測値のある結果がなければ null。 */
 export const conditionsOf = (state: LabState): MeasurementConditions | null => {
 	// 1 度の実行の中では、どの計測も条件が同じなので、最初の 1 件から読み取る。
-	const first = state.rotations[0] ?? state.searches[0];
+	const first = [
+		...state.rotations,
+		...state.searches.map(({ outcome }) => outcome),
+	].find((outcome) => outcome.kind !== "solver-failed");
 	return first === undefined
 		? null
 		: { ...first.environment, repeat: first.report.timing.samplesMs.length };

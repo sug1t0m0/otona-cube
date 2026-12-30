@@ -4,6 +4,7 @@ import type {
 	Agreement,
 	RotationResponse,
 	SearchResponse,
+	SolverFailedResponse,
 	SolverInfo,
 } from "../../workers/protocol.ts";
 import type { Job } from "./plan.ts";
@@ -31,7 +32,9 @@ const ROTATION: RotationResponse = {
 		facelets: SOLVED_FACELETS,
 		words: null,
 		stable: true,
-		expectation: { kind: "match" },
+		expected: null,
+		expectation: { kind: "no-expectation" },
+		reading: "undetermined",
 	},
 	environment: { crossOriginIsolated: true, userAgent: "rotation" },
 };
@@ -47,8 +50,15 @@ const SEARCH: SearchResponse = {
 		stable: true,
 		solutionValid: true,
 		expectation: { kind: "match" },
+		reading: "as-expected",
 	},
 	environment: { crossOriginIsolated: false, userAgent: "search" },
+};
+const SOLVER_FAILED: SolverFailedResponse = {
+	kind: "solver-failed",
+	solverId: "control",
+	role: "negative-control",
+	message: "計算できません",
 };
 const AGREEMENT: Agreement = { kind: "agree", solverIds: ["a", "b"] };
 const ROTATION_AGREEMENT = {
@@ -67,9 +77,9 @@ const LOADED = after(INITIAL_STATE, {
 const RUNNING = after(LOADED, { kind: "run-started", jobs: JOBS });
 const FINISHED = after(
 	RUNNING,
-	{ kind: "rotation-measured", response: ROTATION },
+	{ kind: "rotation-measured", outcome: ROTATION },
 	{ kind: "rotation-agreed", agreement: ROTATION_AGREEMENT },
-	{ kind: "search-measured", response: SEARCH },
+	{ kind: "search-measured", scramble: "U", outcome: SEARCH },
 	{ kind: "search-agreed", scramble: "U", agreement: AGREEMENT },
 	{ kind: "run-finished" },
 );
@@ -163,14 +173,14 @@ describe("実行", () => {
 			status: { kind: "finished" },
 			rotations: [ROTATION],
 			rotationAgreement: ROTATION_AGREEMENT,
-			searches: [SEARCH],
+			searches: [{ scramble: "U", outcome: SEARCH }],
 			searchAgreements: [{ scramble: "U", agreement: AGREEMENT }],
 		});
 		expect(
 			after(
 				FINISHED,
-				{ kind: "rotation-measured", response: second },
-				{ kind: "search-measured", response: SEARCH },
+				{ kind: "rotation-measured", outcome: second },
+				{ kind: "search-measured", scramble: "R", outcome: SOLVER_FAILED },
 				{
 					kind: "search-agreed",
 					scramble: "R",
@@ -179,7 +189,10 @@ describe("実行", () => {
 			),
 		).toMatchObject({
 			rotations: [ROTATION, second],
-			searches: [SEARCH, SEARCH],
+			searches: [
+				{ scramble: "U", outcome: SEARCH },
+				{ scramble: "R", outcome: SOLVER_FAILED },
+			],
 			searchAgreements: [
 				{ scramble: "U", agreement: AGREEMENT },
 				{ scramble: "R", agreement: { kind: "not-comparable" } },
@@ -201,7 +214,7 @@ describe("実行", () => {
 	it("中止または失敗で終わっても、そこまでの結果を残す", () => {
 		const measured = after(RUNNING, {
 			kind: "rotation-measured",
-			response: ROTATION,
+			outcome: ROTATION,
 		});
 		expect(after(measured, { kind: "run-aborted" })).toEqual({
 			...measured,
@@ -215,6 +228,20 @@ describe("実行", () => {
 });
 
 describe("conditionsOf", () => {
+	it("例外で終わった計測は飛ばし、計測値のある結果から読み取る", () => {
+		const failed = after(
+			RUNNING,
+			{ kind: "rotation-measured", outcome: SOLVER_FAILED },
+			{ kind: "search-measured", scramble: "U", outcome: SOLVER_FAILED },
+		);
+		expect(conditionsOf(failed)).toBeNull();
+		expect(
+			conditionsOf(
+				after(failed, { kind: "rotation-measured", outcome: ROTATION }),
+			),
+		).toEqual({ crossOriginIsolated: true, userAgent: "rotation", repeat: 3 });
+	});
+
 	it("まだ計測していなければ、計測条件はない", () => {
 		expect(conditionsOf(RUNNING)).toBeNull();
 	});
@@ -231,7 +258,11 @@ describe("conditionsOf", () => {
 	it("種目 A を計測していなければ、種目 B の計測から読み取る", () => {
 		expect(
 			conditionsOf(
-				after(RUNNING, { kind: "search-measured", response: SEARCH }),
+				after(RUNNING, {
+					kind: "search-measured",
+					scramble: "U",
+					outcome: SEARCH,
+				}),
 			),
 		).toEqual({ crossOriginIsolated: false, userAgent: "search", repeat: 2 });
 	});

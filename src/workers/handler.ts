@@ -41,6 +41,16 @@ const failed = (reason: FailureReason, message: string): BenchResponse => ({
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
+/** 準備または操作が投げた例外を、失敗した計測という応答にする。 */
+const solverFailed =
+	({ id, role }: Solver) =>
+	(error: unknown): BenchResponse => ({
+		kind: "solver-failed",
+		solverId: id,
+		role,
+		message: messageOf(error),
+	});
+
 const invalidRepeat = (repeat: number): BenchResponse =>
 	failed(
 		"invalid-request",
@@ -55,7 +65,11 @@ const INCOMPARABLE_REPORTS = failed(
 	"同じ入力に対する、重複のないソルバーの結果を渡してください",
 );
 
-const respond = async (
+/**
+ * 依頼を処理する。届いた値が依頼の形をしているかは、ここで確かめる。
+ * 形の不正な依頼は failed の、ソルバーが例外を投げた計測は solver-failed の応答にする。
+ */
+export const handleRequest = async (
 	request: unknown,
 	{ solvers, clock, environment }: HandlerContext,
 ): Promise<BenchResponse> => {
@@ -82,13 +96,11 @@ const respond = async (
 			if (solver === undefined) {
 				return unknownSolver(request.solverId);
 			}
-			const report = await runRotation(
-				solver,
-				rotationBenchInputs().bench,
-				request.repeat,
-				clock,
+			const { bench } = rotationBenchInputs();
+			return runRotation(solver, bench, request.repeat, clock).then(
+				(report): BenchResponse => ({ kind: "rotation", report, environment }),
+				solverFailed(solver),
 			);
-			return { kind: "rotation", report, environment };
 		}
 		case "run-search": {
 			const solver = find(request.solverId);
@@ -113,8 +125,10 @@ const respond = async (
 					`計測用の入力集合にないスクランブルです: ${request.scramble}`,
 				);
 			}
-			const report = await runSearch(solver, vector, request.repeat, clock);
-			return { kind: "search", report, environment };
+			return runSearch(solver, vector, request.repeat, clock).then(
+				(report): BenchResponse => ({ kind: "search", report, environment }),
+				solverFailed(solver),
+			);
 		}
 		case "cross-check-rotation":
 			return canCrossCheckRotation(request.reports)
@@ -134,20 +148,8 @@ const respond = async (
 };
 
 /**
- * 依頼を処理する。届いた値が依頼の形をしているかは、ここで確かめる。
- * 形の不正な依頼と、準備や操作が投げた例外は、failed の応答にする。
- */
-export const handleRequest = (
-	request: unknown,
-	context: HandlerContext,
-): Promise<BenchResponse> =>
-	respond(request, context).catch((error: unknown) =>
-		failed("solver-error", messageOf(error)),
-	);
-
-/**
  * message イベントの受け手を作る。依頼を処理し、応答を send で送る。
- * 送れなかったときは、その例外を reportFailure に渡す。
+ * 処理の途中の想定外の例外と、送れなかったときの例外は、reportFailure に渡す。
  */
 export const createMessageListener =
 	(

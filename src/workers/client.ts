@@ -5,10 +5,10 @@ import type {
 	BenchRequest,
 	BenchResponse,
 	RotationAgreement,
+	RotationOutcome,
 	RotationReport,
-	RotationResponse,
+	SearchOutcome,
 	SearchReport,
-	SearchResponse,
 	SolverInfo,
 } from "./protocol.ts";
 import { isBenchResponse } from "./protocol.ts";
@@ -84,10 +84,10 @@ const request = (
 		}
 	});
 
-/** failed の応答と、依頼に合わない種類の応答を、失敗にする。応答は cause に残す。 */
+/** 失敗の応答と、依頼に合わない種類の応答を、失敗にする。応答は cause に残す。 */
 const fail = (response: BenchResponse): never => {
 	throw new Error(
-		response.kind === "failed"
+		response.kind === "failed" || response.kind === "solver-failed"
 			? response.message
 			: `想定外の応答です: ${response.kind}`,
 		{ cause: response },
@@ -101,31 +101,38 @@ export const listSolvers = async (
 	return response.kind === "solvers" ? response.solvers : fail(response);
 };
 
-/** 種目 A を計測する。 */
+/** 種目 A を計測する。ソルバーが例外を投げた計測は、失敗にせず、結果として返す。 */
 export const measureRotation = async (
 	solverId: string,
 	repeat: number,
 	options?: RequestOptions,
-): Promise<RotationResponse> => {
+): Promise<RotationOutcome> => {
 	const response = await request(
 		{ kind: "run-rotation", solverId, repeat },
 		options,
 	);
-	return response.kind === "rotation" ? response : fail(response);
+	return response.kind === "rotation" || response.kind === "solver-failed"
+		? response
+		: fail(response);
 };
 
-/** 種目 B を計測する。scramble は、計測用の入力集合にある表記。 */
+/**
+ * 種目 B を計測する。scramble は、計測用の入力集合にある表記。
+ * ソルバーが例外を投げた計測は、失敗にせず、結果として返す。
+ */
 export const measureSearch = async (
 	solverId: string,
 	scramble: string,
 	repeat: number,
 	options?: RequestOptions,
-): Promise<SearchResponse> => {
+): Promise<SearchOutcome> => {
 	const response = await request(
 		{ kind: "run-search", solverId, scramble, repeat },
 		options,
 	);
-	return response.kind === "search" ? response : fail(response);
+	return response.kind === "search" || response.kind === "solver-failed"
+		? response
+		: fail(response);
 };
 
 /** 種目 A の計測結果どうしの、相互一致とビット単位比較。 */
