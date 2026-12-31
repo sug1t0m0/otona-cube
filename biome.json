@@ -5,7 +5,7 @@
 			"**",
 			"!!dist",
 			"!!target",
-			"!!src/solvers/step6-wasm/pkg",
+			"!!src/solvers/step5-wasm/pkg",
 			"!!.claude",
 			"!**/*.md"
 		]

@@ -22,7 +22,8 @@ Phase 1 の比較実験について、何を作り分け、どう評価し、ど
 
 | 用語 | 意味 |
 |---|---|
-| Step | 実験の単位。前の Step から変数を 1 つだけ変えたソルバー実装と、その計測と考察 |
+| Step | 実験の単位。基準の Step から変数を 1 つだけ変えたソルバー実装と、その計測と考察 |
+| 基準の Step | ある Step が、変数を 1 つだけ変える元にする Step。Step 6 を除いて、1 つ前の Step である（[2.1](#21-step-の構成)） |
 | step | Step のソルバー実装（`src/solvers/step*/`。[ARCHITECTURE.md の 2.4](../../ARCHITECTURE.md#24-ソルバーの構成)） |
 | ソルバー ID | step のディレクトリ名。実験記録のディレクトリ名にも使う |
 | registry | 実装済みの step の一覧（`src/solvers/index.ts`） |
@@ -34,24 +35,46 @@ Phase 1 の目的は、コードを増やすことではない。Step ごとに�
 
 ### 2.1 Step の構成
 
-Phase 1 は 6 つの Step からなる。各 Step は前の Step から変数を 1 つだけ変える。
+Phase 1 は 6 つの Step からなる。各 Step は、基準の Step から変数を 1 つだけ変える。基準の Step は、1 つ前の Step である。Step 6 だけは、Step 2 を基準にする（下の「Step 6 の基準」）。
 
-| Step | ソルバー ID | 状態表現 | 前の Step から変える変数 | 等価性検証 |
-|---|---|---|---|---|
-| 1 | `step1-facelet` | 6 面 × 9 マス（54 要素）の色配列 | （出発点） | 一致必須 |
-| 2 | `step2-cubie` | コーナー 8 個とエッジ 12 個の位置と向き。オブジェクトと配列で持つ | 状態モデル（ステッカー単位からパーツ単位へ） | 一致必須 |
-| 3 | `step3-number-bug` | 64bit × 2 のビットレイアウトを `number` とビット演算で扱う | データ構造（配列から整数へのビットパックへ） | 負の対照 |
-| 4 | `step4-bigint` | 64bit × 2 のビットレイアウトを `bigint` で扱う | 数値型（`number` から `bigint` へ） | 一致必須 |
-| 5 | `step5-typedarray` | 事前確保した `Uint8Array` | メモリ確保（演算ごとの値の生成から、確保済み領域の上書きへ） | 一致必須 |
-| 6 | `step6-wasm` | Rust の `u64` × 2（Step 4 と同じビットレイアウト） | 実行基盤（JS エンジン上の TypeScript から WebAssembly 上の Rust へ） | 一致必須 |
+| Step | ソルバー ID | 状態表現 | 基準の Step | 基準の Step から変える変数 | 等価性検証 |
+|---|---|---|---|---|---|
+| 1 | `step1-facelet` | 6 面 × 9 マス（54 要素）の色配列 | なし | （出発点） | 一致必須 |
+| 2 | `step2-cubie` | コーナー 8 個とエッジ 12 個の位置と向き。オブジェクトと配列で持つ | Step 1 | 状態モデル（ステッカー単位からパーツ単位へ） | 一致必須 |
+| 3 | `step3-number-bug` | 64bit × 2 のビットレイアウトを `number` とビット演算で扱う | Step 2 | データ構造（配列から整数へのビットパックへ） | 負の対照 |
+| 4 | `step4-bigint` | 64bit × 2 のビットレイアウトを `bigint` で扱う | Step 3 | 数値型（`number` から `bigint` へ） | 一致必須 |
+| 5 | `step5-wasm` | Rust の `u64` × 2（Step 4 と同じビットレイアウト） | Step 4 | 実行基盤（JS エンジン上の TypeScript から WebAssembly 上の Rust へ） | 一致必須 |
+| 6 | `step6-typedarray` | コーナー 8 個とエッジ 12 個の位置と向き。事前確保した `Uint8Array` に置く | Step 2 | メモリ確保（演算ごとの値の生成から、確保済み領域の上書きへ） | 一致必須 |
 
 - Step 1 はフェイスレットの置換（[ARCHITECTURE.md の 4.3](../../ARCHITECTURE.md#43-フェイスレット表現共通出力形式)）で実装する。Step 2 以降はキュービーレベルモデル（[ARCHITECTURE.md の 4.4](../../ARCHITECTURE.md#44-キュービーレベルモデル)）で実装する。
-- Step 3・4・6 は同じビットレイアウト（[ARCHITECTURE.md の 4.5](../../ARCHITECTURE.md#45-64bit--2-ビットレイアウト)）を使う。
-- 64bit × 2 出力（共通入出力契約の拡張操作。[ARCHITECTURE.md の 4.2](../../ARCHITECTURE.md#42-共通入出力契約)）は、`step4-bigint` と `step6-wasm` では必須とする。`step3-number-bug` も持ち、破綻した値を `number` のまま出力する（[2.2](#22-step-3-の位置づけ) の「提示形式」）。
+- Step 3・4・5 は同じビットレイアウト（[ARCHITECTURE.md の 4.5](../../ARCHITECTURE.md#45-64bit--2-ビットレイアウト)）を使う。
+- Step 5 は、Step 4 とビットレイアウトと Move 適用の手順をそろえ、実行基盤だけを変える。2 つのワードの型は、実行基盤に伴って、`bigint`（桁数に上限のない整数）から `u64`（64bit 固定幅の整数）に変わる。これは、実行基盤の変更に含める。
+- 64bit × 2 出力（共通入出力契約の拡張操作。[ARCHITECTURE.md の 4.2](../../ARCHITECTURE.md#42-共通入出力契約)）は、`step4-bigint` と `step5-wasm` では必須とする。`step3-number-bug` も持ち、破綻した値を `number` のまま出力する（[2.2](#22-step-3-の位置づけ) の「提示形式」）。
 - 各 Step で変える変数の厳密な定義と、その結果の予測は、その Step の事前仮説（[5 章](#5-実験サイクルと記録)）で確定する。
 - Step は 1 つずつ追加する。
 
 以下、等価性検証で一致必須の 5 実装を「対象ソルバー」と呼ぶ。Step 3 を「負の対照」と呼ぶ。
+
+**Step 6 の基準**
+
+`step6-typedarray` の基準は、1 つ前の Step 5 ではなく、Step 2（`step2-cubie`）である。
+
+| 項目 | 内容 |
+|---|---|
+| Step 2 から変える変数 | メモリ確保の 1 つである。`step2-cubie` は、1 手ごとに新しい状態（オブジェクトと配列）を確保して返す。`step6-typedarray` は、先に確保した `Uint8Array` を、1 手ごとに上書きする。状態を置く領域が、通常の配列から `Uint8Array` に変わることは、この変数に含める |
+| Step 2 とそろえるもの | 実行基盤（JS エンジン上の TypeScript）と、状態モデル（位置ごとに、パーツの番号と向きを持つ）。位置と向きを 1 つの整数に詰めない。ビットパックは、Step 3 で変えた変数である |
+
+- Step 2 を基準にするのは、変える変数を 1 つにできる対象ソルバーが、Step 2 だけだからである。Step 4 を基準にすると、データ構造と数値型も変わる。Step 5 を基準にすると、さらに実行基盤も変わる。
+- Step 5 と Step 6 の計測値は、並べて示す。ただし、この 2 つは、実行基盤もデータ構造も異なり、変数を 1 つだけ変えた対ではない。計測値の差を、1 つの変数の効果として説明しない。
+
+**Step 5 と Step 6 の順序**
+
+当初の計画では、Step 5 が `step5-typedarray`（メモリ確保）、Step 6 が `step6-wasm`（実行基盤）だった。Step 4 の実験を終えた時点で、この 2 つの順序を入れ替え、上の表に改めた。
+
+- Step 4 では、1 手あたりの確保量と実行時間が、`step2-cubie` より大きく増えた。確保量の大半は、`bigint` の演算の途中の値と考えられる（[Step 4 の実験記録](step4-bigint/README.md)）。
+- 次に確かめるのは、同じビットレイアウトと手順を、64bit 固定幅の整数で実行するとどうなるかである。これは、Step 4 から実行基盤だけを変えた対になるので、Step 4 の直後に置く。
+- メモリ確保を変える Step は、その後に置く。変える変数は、当初の計画と同じである。基準の Step は、この改訂で Step 2 に定めた（上の「Step 6 の基準」）。
+- Step 1〜4 の実験記録の事前仮説は、当時の計画のまま残す。そこに書かれた「Step 5 で変える変数『メモリ確保』」は、現在の Step 6（`step6-typedarray`）を指す。
 
 ### 2.2 Step 3 の位置づけ
 
@@ -115,7 +138,7 @@ Phase 1 は 6 つの Step からなる。各 Step は前の Step から変数を
 | テストベクタと代数的性質 | 各 Step（自分自身） | フェイスレット文字列、種目 B の結果 | 各 step のテスト |
 | ビットレイアウトのテストベクタ | `step4-bigint`、Rust の `engine` | `corners` と `edges` | step4 のテスト、`cargo test` |
 | Step 間の相互一致 | 対象ソルバー | 種目 A のフェイスレット文字列。種目 B の `found`、`solution`、`visitedNodes` | `src/bench/` のテスト |
-| TypeScript と Rust のビット単位比較 | `step4-bigint` と `step6-wasm` | 同じ Move ID 列に対する `corners` と `edges` | `src/bench/` のテスト |
+| TypeScript と Rust のビット単位比較 | `step4-bigint` と `step5-wasm` | 同じ Move ID 列に対する `corners` と `edges` | `src/bench/` のテスト |
 | 破綻の再現 | `step3-number-bug` | 不一致であることと、破綻の現れ方 | step3 のテスト |
 | 解の妥当性 | 対象ソルバー | スクランブルに解を続けた列を連続回転に渡し、完成状態の文字列になること | `src/bench/` のテスト |
 
@@ -514,10 +537,10 @@ dfs(state, remaining, lastFace):
 
 | 段階 | 内容 | 使う構成要素 | 成果物 |
 |---|---|---|---|
-| 1. 事前仮説 | コードを書く前に、前の Step から変える変数（1 つだけ）と、メモリ確保・GC・実行時間がどう変わるかの予測を書く | `docs/experiments/` | 仮説の記録 |
-| 2. 最小実装と等価性確認 | 共通契約を満たす実装を作り、回転結果と種目 B の `visitedNodes` が一致することをテストで確かめる。Step 3 は意図した破綻の再現を、Step 4 と Step 6 はビット単位の比較を含む | `src/solvers/step*/`、`src/domain/` のテストベクタ、`src/bench/` のテスト | 実装とテスト |
+| 1. 事前仮説 | コードを書く前に、基準の Step（[2.1](#21-step-の構成)）から変える変数（1 つだけ）と、メモリ確保・GC・実行時間がどう変わるかの予測を書く | `docs/experiments/` | 仮説の記録 |
+| 2. 最小実装と等価性確認 | 共通契約を満たす実装を作り、回転結果と種目 B の `visitedNodes` が一致することをテストで確かめる。Step 3 は意図した破綻の再現を、Step 4 と Step 5 はビット単位の比較を含む | `src/solvers/step*/`、`src/domain/` のテストベクタ、`src/bench/` のテスト | 実装とテスト |
 | 3. ブラウザ実測と証跡取得 | Benchmark Lab とブラウザの開発者ツールで種目 A・種目 B を計測し、スクリーンショットなどの証跡を取る | `src/app/benchmark-lab/`、`src/workers/`、`src/bench/` | 計測値と証跡 |
-| 4. メカニズム解剖 | 実測値と仮説を照らし合わせ、実行環境の内部の挙動（ヒープ確保、ToInt32 と 53bit の精度限界、BigInt、TypedArray による割り当ての回避、Wasm の i64 演算など）から理由を整理する | 開発者ツールのプロファイル | 考察 |
+| 4. メカニズム解剖 | 実測値と仮説を照らし合わせ、実行環境の内部の挙動（ヒープ確保、ToInt32 と 53bit の精度限界、BigInt、Wasm の i64 演算、TypedArray による割り当ての回避など）から理由を整理する | 開発者ツールのプロファイル | 考察 |
 | 5. 考察記録と次への問い | 実測値、証跡、考察、次の Step への問いを記録する。次の Step にはこの記録が済んでから着手する | `docs/experiments/` | 完結した実験記録 |
 
 **記録の置き場所**
@@ -534,6 +557,6 @@ dfs(state, remaining, lastFace):
 
 | 項目 | 確定する内容 |
 |---|---|
-| Step 5 のバイト配置 | `Uint8Array` 上の状態の並べ方 |
+| Step 6 のバイト配置 | `Uint8Array` 上の状態の並べ方。Step 2 との違いがメモリ確保だけになるように決める（[2.1](#21-step-の構成) の「Step 6 の基準」） |
 
 アーキテクチャ上の未確定事項（FFI の戻り値、Phase 2 の仕様）は、[ARCHITECTURE.md の 6 章](../../ARCHITECTURE.md#6-後続の実装で確定する事項) に置く。

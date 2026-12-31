@@ -31,7 +31,7 @@ pnpm check
 
 `pnpm check` は次の検査を順に実行し、どれかが失敗すると非ゼロで終了する。
 
-1. Rust クレートの Wasm ビルド（`src/solvers/step6-wasm/pkg/` に出力する。Git 管理外）
+1. Rust クレートの Wasm ビルド（`src/solvers/step5-wasm/pkg/` に出力する。Git 管理外）
 2. TypeScript の型検査（計算層・UI 層・Node.js 上で動くコードの 3 区分）
 3. Biome、rustfmt、Clippy
 4. dependency-cruiser による依存境界の検査

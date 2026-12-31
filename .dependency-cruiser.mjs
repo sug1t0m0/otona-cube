@@ -12,7 +12,7 @@ const SOLVERS_INDEX = "^src/solvers/index\\.ts$";
 const STEP = "^src/solvers/(step[^/]+)/";
 const STEP_ENTRY = "^src/solvers/step[^/]+/index\\.ts$";
 const OWN_STEP = "^src/solvers/$1/";
-const WASM_PKG = "^src/solvers/step6-wasm/pkg/";
+const WASM_PKG = "^src/solvers/step5-wasm/pkg/";
 const BENCH = "^src/bench/";
 const WORKERS = "^src/workers/";
 const WORKERS_PUBLIC = "^src/workers/(protocol|client)\\.ts$";
@@ -234,7 +234,7 @@ const forbidden = [
 	),
 	forbid(
 		"B-30-wasm-pkg-is-private",
-		{ pathNot: ["^src/solvers/step6-wasm/"] },
+		{ pathNot: ["^src/solvers/step5-wasm/"] },
 		{ path: WASM_PKG },
 	),
 

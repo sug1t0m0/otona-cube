@@ -19,8 +19,8 @@ describe("SOLVER_IDS", () => {
 			"step2-cubie",
 			"step3-number-bug",
 			"step4-bigint",
-			"step5-typedarray",
-			"step6-wasm",
+			"step5-wasm",
+			"step6-typedarray",
 		]);
 	});
 
@@ -40,8 +40,8 @@ describe("契約の型", () => {
 			| "step2-cubie"
 			| "step3-number-bug"
 			| "step4-bigint"
-			| "step5-typedarray"
-			| "step6-wasm"
+			| "step5-wasm"
+			| "step6-typedarray"
 		>();
 	});
 
