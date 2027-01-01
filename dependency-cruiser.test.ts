@@ -201,10 +201,15 @@ const WASM_PKG = "src/solvers/step5-wasm/pkg/solver_wasm.js";
 const NEW_STEP_ENTRY = "src/solvers/step99-not-planned/index.ts";
 const NEW_STEP_INTERNAL = "src/solvers/step99-not-planned/to.ts";
 const BENCH = "src/bench/to.ts";
-const PROTOCOL = "src/workers/protocol.ts";
-const CLIENT = "src/workers/client.ts";
-const WORKER_HELPER = "src/workers/to.ts";
-const WORKER_ENTRY = "src/workers/to.worker.ts";
+// src/workers/ の直下は計測用、solver-scanner/ は解法用である。
+const BENCH_PROTOCOL = "src/workers/protocol.ts";
+const BENCH_CLIENT = "src/workers/client.ts";
+const BENCH_WORKER_HELPER = "src/workers/to.ts";
+const BENCH_WORKER_ENTRY = "src/workers/to.worker.ts";
+const SOLVER_PROTOCOL = "src/workers/solver-scanner/protocol.ts";
+const SOLVER_CLIENT = "src/workers/solver-scanner/client.ts";
+const SOLVER_WORKER_HELPER = "src/workers/solver-scanner/to.ts";
+const SOLVER_WORKER_ENTRY = "src/workers/solver-scanner/to.worker.ts";
 const RENDERER = "src/renderer/to.ts";
 const VISION = "src/vision/to.ts";
 const UI_SHARED = "src/ui/to.ts";
@@ -225,10 +230,14 @@ const MODULES = [
 	NEW_STEP_ENTRY,
 	NEW_STEP_INTERNAL,
 	BENCH,
-	PROTOCOL,
-	CLIENT,
-	WORKER_HELPER,
-	WORKER_ENTRY,
+	BENCH_PROTOCOL,
+	BENCH_CLIENT,
+	BENCH_WORKER_HELPER,
+	BENCH_WORKER_ENTRY,
+	SOLVER_PROTOCOL,
+	SOLVER_CLIENT,
+	SOLVER_WORKER_HELPER,
+	SOLVER_WORKER_ENTRY,
 	RENDERER,
 	VISION,
 	UI_SHARED,
@@ -257,19 +266,36 @@ const RESTRICTED_TARGETS: Readonly<Record<string, string>> = {
 	[CUBE_INPUT]: "B-13",
 	[UI_BENCHMARK_LAB]: "B-77",
 	[UI_SOLVER_SCANNER]: "B-77",
+	[SOLVER_PROTOCOL]: "B-78",
+	[SOLVER_CLIENT]: "B-78",
 };
 
 /**
  * マトリクスの行。`allowed` 以外の列はすべて B-00 の違反になる。
  * `rowId` は、その行と同じ内容を定める規則の ID である。
+ * `denied` は、B-00 に加えて、その行と列の組み合わせを名指しする規則で禁止される列とその ID である。
  * `exceptions` は、グループとしては許可されるが、別の規則で制限される列とその ID である。
  */
 interface Row {
 	from: string;
 	allowed: string[];
 	rowId?: string;
+	denied?: Record<string, string>;
 	exceptions?: Record<string, string>;
 }
+
+const TO_BENCH_WORKERS_DENIED = {
+	[BENCH_PROTOCOL]: "B-54",
+	[BENCH_CLIENT]: "B-54",
+	[BENCH_WORKER_HELPER]: "B-54",
+	[BENCH_WORKER_ENTRY]: "B-54",
+};
+const TO_SOLVER_WORKERS_DENIED = {
+	[SOLVER_PROTOCOL]: "B-54",
+	[SOLVER_CLIENT]: "B-54",
+	[SOLVER_WORKER_HELPER]: "B-54",
+	[SOLVER_WORKER_ENTRY]: "B-54",
+};
 
 const ROWS: Row[] = [
 	{ from: "src/domain/from.ts", allowed: [DOMAIN], rowId: "B-10" },
@@ -306,20 +332,50 @@ const ROWS: Row[] = [
 			SOLVERS_INDEX,
 			...STEP_ENTRIES,
 			BENCH,
-			PROTOCOL,
-			WORKER_HELPER,
+			BENCH_PROTOCOL,
+			BENCH_WORKER_HELPER,
 		],
-		exceptions: { [WORKER_ENTRY]: "B-50" },
+		denied: TO_SOLVER_WORKERS_DENIED,
+		exceptions: { [BENCH_WORKER_ENTRY]: "B-50" },
 	},
 	{
-		from: PROTOCOL,
-		allowed: [DOMAIN, CLIENT],
+		from: BENCH_PROTOCOL,
+		allowed: [DOMAIN, BENCH_CLIENT],
+		denied: TO_SOLVER_WORKERS_DENIED,
 		exceptions: { [BENCH]: "B-52" },
 	},
 	{
-		from: CLIENT,
-		allowed: [DOMAIN, PROTOCOL],
+		from: BENCH_CLIENT,
+		allowed: [DOMAIN, BENCH_PROTOCOL],
+		denied: TO_SOLVER_WORKERS_DENIED,
 		exceptions: { [BENCH]: "B-52" },
+	},
+	{
+		from: "src/workers/solver-scanner/from.worker.ts",
+		allowed: [
+			DOMAIN,
+			SOLVERS_INDEX,
+			...STEP_ENTRIES,
+			SOLVER_PROTOCOL,
+			SOLVER_WORKER_HELPER,
+		],
+		denied: {
+			...TO_BENCH_WORKERS_DENIED,
+			[BENCH]: "B-54",
+			// B-78 は workers の外からの import を限る。内部からの import を禁止するのは B-00 だけである。
+			[SOLVER_CLIENT]: "B-00",
+		},
+		exceptions: { [SOLVER_WORKER_ENTRY]: "B-50" },
+	},
+	{
+		from: SOLVER_PROTOCOL,
+		allowed: [DOMAIN, SOLVER_CLIENT],
+		denied: { ...TO_BENCH_WORKERS_DENIED, [BENCH]: "B-54" },
+	},
+	{
+		from: SOLVER_CLIENT,
+		allowed: [DOMAIN, SOLVER_PROTOCOL],
+		denied: { ...TO_BENCH_WORKERS_DENIED, [BENCH]: "B-54" },
 	},
 	{
 		from: "src/renderer/from.ts",
@@ -357,8 +413,8 @@ const ROWS: Row[] = [
 		from: "src/app/from.ts",
 		allowed: [
 			DOMAIN,
-			PROTOCOL,
-			CLIENT,
+			BENCH_PROTOCOL,
+			BENCH_CLIENT,
 			UI_SHARED,
 			APP_SHARED,
 			BENCHMARK_LAB,
@@ -371,8 +427,8 @@ const ROWS: Row[] = [
 		from: "src/app/benchmark-lab/from.ts",
 		allowed: [
 			DOMAIN,
-			PROTOCOL,
-			CLIENT,
+			BENCH_PROTOCOL,
+			BENCH_CLIENT,
 			UI_SHARED,
 			UI_BENCHMARK_LAB,
 			APP_SHARED,
@@ -386,8 +442,8 @@ const ROWS: Row[] = [
 		allowed: [
 			DOMAIN,
 			CUBE_INPUT,
-			PROTOCOL,
-			CLIENT,
+			SOLVER_PROTOCOL,
+			SOLVER_CLIENT,
 			RENDERER,
 			VISION,
 			UI_SHARED,
@@ -397,6 +453,7 @@ const ROWS: Row[] = [
 			"react",
 			"react-dom",
 		],
+		denied: { [BENCH_PROTOCOL]: "B-78", [BENCH_CLIENT]: "B-78" },
 	},
 ];
 
@@ -447,6 +504,7 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-00", "src/bench/f.ts", "src/bench/to.tsx"],
 			["B-00", "src/workers/script.worker.js", DOMAIN],
 			["B-00", "src/workers/e.ts", "src/workers/to.js"],
+			["B-00", "src/workers/unknown/a.ts", DOMAIN],
 			["B-00", "src/app/dev.ts", "dev-tool"],
 			["B-02", "src/app/a.ts", "undeclared-package"],
 			["B-03", "src/domain/c.ts", "crates/solver-wasm/glue.ts"],
@@ -474,15 +532,26 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-22", "src/app/d.ts", NEW_STEP_INTERNAL],
 			["B-30", "src/solvers/step1-facelet/d.ts", WASM_PKG],
 			["B-30", "src/bench/c.ts", WASM_PKG],
-			["B-40", "src/bench/d.ts", PROTOCOL],
-			["B-50", "src/workers/b.ts", WORKER_ENTRY],
-			["B-50", "src/app/e.ts", WORKER_ENTRY],
-			["B-51", "src/app/f.ts", WORKER_HELPER],
-			["B-52", PROTOCOL, WORKER_HELPER],
-			["B-52", PROTOCOL, STEP1_ENTRY],
-			["B-52", PROTOCOL, BENCH],
+			["B-40", "src/bench/d.ts", BENCH_PROTOCOL],
+			["B-50", "src/workers/b.ts", BENCH_WORKER_ENTRY],
+			["B-50", "src/workers/solver-scanner/a.ts", SOLVER_WORKER_ENTRY],
+			["B-50", "src/app/e.ts", BENCH_WORKER_ENTRY],
+			["B-51", "src/app/f.ts", BENCH_WORKER_HELPER],
+			["B-51", "src/app/solver-scanner/d.ts", SOLVER_WORKER_HELPER],
+			["B-52", BENCH_PROTOCOL, BENCH_WORKER_HELPER],
+			["B-52", BENCH_PROTOCOL, STEP1_ENTRY],
+			["B-52", BENCH_PROTOCOL, BENCH],
+			["B-52", SOLVER_PROTOCOL, SOLVER_WORKER_HELPER],
+			["B-52", SOLVER_PROTOCOL, SOLVERS_INDEX],
+			["B-52", SOLVER_PROTOCOL, BENCH],
 			["B-53", "src/workers/c.ts", RENDERER],
 			["B-53", "src/workers/g.ts", UI_SHARED],
+			["B-53", "src/workers/solver-scanner/b.ts", UI_SOLVER_SCANNER],
+			["B-54", "src/workers/h.ts", SOLVER_PROTOCOL],
+			["B-54", BENCH_CLIENT, SOLVER_WORKER_HELPER],
+			["B-54", "src/workers/solver-scanner/c.ts", BENCH_WORKER_HELPER],
+			["B-54", SOLVER_CLIENT, BENCH_PROTOCOL],
+			["B-54", "src/workers/solver-scanner/d.ts", BENCH],
 			["B-60", "src/app/solver-scanner/a.ts", "three"],
 			["B-60", "src/renderer/a.ts", VISION],
 			["B-61", "src/vision/b.ts", RENDERER],
@@ -490,14 +559,15 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-70", "src/renderer/c.ts", "react-dom"],
 			["B-71", "src/app/g.ts", SOLVERS_INDEX],
 			["B-71", "src/app/h.ts", BENCH],
-			["B-71", "src/app/i.ts", WORKER_HELPER],
+			["B-71", "src/app/i.ts", BENCH_WORKER_HELPER],
+			["B-71", "src/app/solver-scanner/e.ts", SOLVER_WORKER_HELPER],
 			["B-72", "src/renderer/d.ts", APP_SHARED],
 			["B-73", "src/app/j.ts", RENDERER],
 			["B-73", "src/app/benchmark-lab/a.ts", RENDERER],
 			["B-73", "src/app/benchmark-lab/b.ts", VISION],
 			["B-74", "src/app/benchmark-lab/c.ts", SOLVER_SCANNER],
 			["B-74", "src/app/solver-scanner/b.ts", BENCHMARK_LAB],
-			["B-75", "src/ui/b.ts", CLIENT],
+			["B-75", "src/ui/b.ts", BENCH_CLIENT],
 			["B-75", "src/ui/benchmark-lab/a.ts", APP_SHARED],
 			["B-75", "src/ui/solver-scanner/a.ts", "three"],
 			["B-76", "src/domain/j.ts", UI_SHARED],
@@ -507,6 +577,11 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-77", "src/app/k.ts", UI_SOLVER_SCANNER],
 			["B-77", "src/app/benchmark-lab/e.ts", UI_SOLVER_SCANNER],
 			["B-77", "src/app/solver-scanner/c.ts", UI_BENCHMARK_LAB],
+			["B-78", "src/app/solver-scanner/f.ts", BENCH_PROTOCOL],
+			["B-78", "src/app/solver-scanner/g.ts", BENCH_CLIENT],
+			["B-78", "src/app/l.ts", SOLVER_CLIENT],
+			["B-78", "src/app/benchmark-lab/f.ts", SOLVER_PROTOCOL],
+			["B-78", "src/ui/solver-scanner/b.ts", SOLVER_PROTOCOL],
 			["B-80", "src/domain/f.ts", "src/domain/helper.test.ts"],
 			["B-80", "src/domain/g.ts", "vitest"],
 		] as const
@@ -532,21 +607,40 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 	{
 		id: "B-50",
 		from: "src/workers/d.ts",
-		to: WORKER_ENTRY,
+		to: BENCH_WORKER_ENTRY,
 		code: 'import W from "./to.worker.ts?worker";\n',
 	},
 	{
 		// 型のみの import と値の import が併存しても、値の側を見逃さない。
 		id: "B-52",
-		from: CLIENT,
+		from: BENCH_CLIENT,
 		to: BENCH,
 		code: 'import type { Value } from "../bench/to.ts";\nimport { value } from "../bench/to.ts";\n',
 	},
 	{
+		// 解法用の公開面には、型のみの import も許可しない。
+		id: "B-52",
+		from: SOLVER_CLIENT,
+		to: BENCH,
+		code: 'import type { Value } from "../../bench/to.ts";\n',
+	},
+	{
 		id: "B-52",
 		from: "src/workers/client.test.ts",
-		to: WORKER_HELPER,
+		to: BENCH_WORKER_HELPER,
 		code: 'import { value } from "./to.ts";\n',
+	},
+	{
+		id: "B-52",
+		from: "src/workers/solver-scanner/client.test.ts",
+		to: SOLVER_WORKER_HELPER,
+		code: 'import { value } from "./to.ts";\n',
+	},
+	{
+		id: "B-52",
+		from: "src/workers/solver-scanner/client.test.ts",
+		to: BENCH,
+		code: 'import type { Value } from "../../bench/to.ts";\n',
 	},
 	{
 		// テストに許可するのは vitest と Node.js 組み込みモジュールだけである。
@@ -596,9 +690,9 @@ const VALID_PROJECT: Files = {
 	[WASM_PKG]: 'import "./missing.js";\nexport const value = 1;\n',
 	[STEP5_ENTRY]: 'export { value } from "./pkg/solver_wasm.js";\n',
 	// Worker の生成は import に数えない。
-	[CLIENT]:
+	[BENCH_CLIENT]:
 		'export const create = () => new Worker(new URL("./to.worker.ts", import.meta.url), { type: "module" });\n',
-	[PROTOCOL]: 'export type { Value } from "../bench/to.ts";\n',
+	[BENCH_PROTOCOL]: 'export type { Value } from "../bench/to.ts";\n',
 	// テストは、対象と同じ規則に加えて vitest と Node.js 組み込みモジュールを使える。
 	"src/domain/to.test.ts":
 		'import "node:fs/promises";\nimport "vitest";\nimport "./to.ts";\n',
@@ -662,7 +756,7 @@ describe("終了コード", () => {
 
 describe("規則一覧（ARCHITECTURE.md 3.4）", () => {
 	it("すべての ID が設定にあり、違反例で検証されている", () => {
-		expect(documentedIds).toHaveLength(28);
+		expect(documentedIds).toHaveLength(30);
 		expect(ruleIds(valid.ruleNames).sort()).toEqual(documentedIds);
 		expect(ruleIds(EXAMPLES.map(({ id }) => id)).sort()).toEqual(documentedIds);
 	});
@@ -701,7 +795,8 @@ describe("規則一覧（ARCHITECTURE.md 3.4）", () => {
 describe.each(MATRICES)(
 	"依存マトリクス（ARCHITECTURE.md 3.3）: $label",
 	({ label, rows, syntax }) => {
-		it.each(rows)("$from", ({ from, allowed, rowId, exceptions = {} }) => {
+		it.each(rows)("$from", (row) => {
+			const { from, allowed, rowId, denied = {}, exceptions = {} } = row;
 			for (const to of TARGETS.filter((target) => target !== from)) {
 				// 全組み合わせを import すると必ず循環ができるので、B-01 は別に検証する。
 				const ids = ruleIds(
@@ -716,7 +811,7 @@ describe.each(MATRICES)(
 				} else if (exception) {
 					expect(ids, to).toEqual([exception]);
 				} else {
-					const ruleId = RESTRICTED_TARGETS[to] ?? rowId;
+					const ruleId = denied[to] ?? RESTRICTED_TARGETS[to] ?? rowId;
 					expect(ids, to).toEqual(
 						expect.arrayContaining(ruleId ? ["B-00", ruleId] : ["B-00"]),
 					);

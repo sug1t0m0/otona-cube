@@ -17,7 +17,13 @@ const OWN_STEP = "^src/solvers/$1/";
 const WASM_PKG = "^src/solvers/step5-wasm/pkg/";
 const BENCH = "^src/bench/";
 const WORKERS = "^src/workers/";
-const WORKERS_PUBLIC = "^src/workers/(protocol|client)\\.ts$";
+// 直下は計測用（Benchmark Lab）、solver-scanner/ は解法用（3D Solver & Scanner）である。
+const WORKERS_BENCH = "^src/workers/[^/]+$";
+const WORKERS_BENCH_PUBLIC = "^src/workers/(protocol|client)\\.ts$";
+const WORKERS_SOLVER_SCANNER = "^src/workers/solver-scanner/";
+const WORKERS_SOLVER_SCANNER_PUBLIC =
+	"^src/workers/solver-scanner/(protocol|client)\\.ts$";
+const WORKERS_PUBLIC = [WORKERS_BENCH_PUBLIC, WORKERS_SOLVER_SCANNER_PUBLIC];
 const RENDERER = "^src/renderer/";
 const VISION = "^src/vision/";
 const COMPUTE_AND_VISION = "^src/(domain|solvers|bench|workers|vision)/";
@@ -31,7 +37,14 @@ const SOLVER_SCANNER = "^src/app/solver-scanner/";
 
 // テストは、テスト対象のモジュールと同じ行の規則に従う（ARCHITECTURE.md 3.6）。
 const FROM_SOLVERS_INDEX = "^src/solvers/index(\\.test)?\\.ts$";
-const FROM_WORKERS_PUBLIC = "^src/workers/(protocol|client)(\\.test)?\\.ts$";
+const FROM_WORKERS_BENCH_PUBLIC =
+	"^src/workers/(protocol|client)(\\.test)?\\.ts$";
+const FROM_WORKERS_SOLVER_SCANNER_PUBLIC =
+	"^src/workers/solver-scanner/(protocol|client)(\\.test)?\\.ts$";
+const FROM_WORKERS_PUBLIC = [
+	FROM_WORKERS_BENCH_PUBLIC,
+	FROM_WORKERS_SOLVER_SCANNER_PUBLIC,
+];
 
 const NPM = "(^|/)node_modules/";
 const THREE = "(^|/)node_modules/(@types/)?three/";
@@ -114,21 +127,39 @@ const MATRIX = [
 		allowed: [DOMAIN_SHARED, SOLVERS_INDEX, STEP_ENTRY, BENCH],
 	},
 	{
-		row: "workers-internal",
-		from: { path: WORKERS, pathNot: [FROM_WORKERS_PUBLIC] },
+		row: "workers-bench-internal",
+		from: { path: WORKERS_BENCH, pathNot: [FROM_WORKERS_BENCH_PUBLIC] },
 		allowed: [
 			DOMAIN_SHARED,
 			SOLVERS_INDEX,
 			STEP_ENTRY,
 			BENCH,
-			"^src/workers/(?!client\\.ts$)",
+			"^src/workers/(?!client\\.ts$)[^/]+$",
 		],
 	},
 	{
 		// bench は型のみ許可する。その制限は B-52 が担う。
-		row: "workers-public",
-		from: { path: FROM_WORKERS_PUBLIC },
-		allowed: [DOMAIN_SHARED, BENCH, WORKERS_PUBLIC],
+		row: "workers-bench-public",
+		from: { path: FROM_WORKERS_BENCH_PUBLIC },
+		allowed: [DOMAIN_SHARED, BENCH, WORKERS_BENCH_PUBLIC],
+	},
+	{
+		row: "workers-solver-scanner-internal",
+		from: {
+			path: WORKERS_SOLVER_SCANNER,
+			pathNot: [FROM_WORKERS_SOLVER_SCANNER_PUBLIC],
+		},
+		allowed: [
+			DOMAIN_SHARED,
+			SOLVERS_INDEX,
+			STEP_ENTRY,
+			"^src/workers/solver-scanner/(?!client\\.ts$)",
+		],
+	},
+	{
+		row: "workers-solver-scanner-public",
+		from: { path: FROM_WORKERS_SOLVER_SCANNER_PUBLIC },
+		allowed: [DOMAIN_SHARED, WORKERS_SOLVER_SCANNER_PUBLIC],
 	},
 	{
 		row: "renderer",
@@ -154,14 +185,20 @@ const MATRIX = [
 	{
 		row: "app-shared",
 		from: { path: APP, pathNot: [BENCHMARK_LAB, SOLVER_SCANNER] },
-		allowed: [DOMAIN_SHARED, WORKERS_PUBLIC, UI_SHARED, APP, NPM_EXCEPT_THREE],
+		allowed: [
+			DOMAIN_SHARED,
+			WORKERS_BENCH_PUBLIC,
+			UI_SHARED,
+			APP,
+			NPM_EXCEPT_THREE,
+		],
 	},
 	{
 		row: "benchmark-lab",
 		from: { path: BENCHMARK_LAB },
 		allowed: [
 			DOMAIN_SHARED,
-			WORKERS_PUBLIC,
+			WORKERS_BENCH_PUBLIC,
 			UI_SHARED,
 			UI_BENCHMARK_LAB,
 			"^src/app/(?!solver-scanner/)",
@@ -174,7 +211,7 @@ const MATRIX = [
 		allowed: [
 			DOMAIN_SHARED,
 			CUBE_INPUT,
-			WORKERS_PUBLIC,
+			WORKERS_SOLVER_SCANNER_PUBLIC,
 			RENDERER,
 			VISION,
 			UI_SHARED,
@@ -295,12 +332,12 @@ const forbidden = [
 	forbid(
 		"B-51-workers-public-surface-only",
 		{ pathNot: [WORKERS] },
-		{ path: WORKERS, pathNot: [WORKERS_PUBLIC] },
+		{ path: WORKERS, pathNot: WORKERS_PUBLIC },
 	),
 	forbid(
 		"B-52-workers-public-not-to-internal",
 		{ path: FROM_WORKERS_PUBLIC },
-		{ path: WORKERS, pathNot: [WORKERS_PUBLIC] },
+		{ path: WORKERS, pathNot: WORKERS_PUBLIC },
 	),
 	forbid(
 		"B-52-workers-public-not-to-solvers",
@@ -308,14 +345,34 @@ const forbidden = [
 		{ path: "^src/solvers/" },
 	),
 	forbid(
-		"B-52-workers-public-to-bench-type-only",
-		{ path: FROM_WORKERS_PUBLIC },
+		"B-52-workers-bench-public-to-bench-type-only",
+		{ path: FROM_WORKERS_BENCH_PUBLIC },
 		{ path: BENCH, dependencyTypesNot: ["type-only"] },
+	),
+	forbid(
+		"B-52-workers-solver-scanner-public-not-to-bench",
+		{ path: FROM_WORKERS_SOLVER_SCANNER_PUBLIC },
+		{ path: BENCH },
 	),
 	forbid(
 		"B-53-workers-not-to-ui-layer",
 		{ path: WORKERS },
 		{ path: "^src/(renderer|vision|ui|app)/" },
+	),
+	forbid(
+		"B-54-workers-bench-not-to-solver-scanner",
+		{ path: WORKERS_BENCH },
+		{ path: WORKERS_SOLVER_SCANNER },
+	),
+	forbid(
+		"B-54-workers-solver-scanner-not-to-workers-bench",
+		{ path: WORKERS_SOLVER_SCANNER },
+		{ path: WORKERS_BENCH },
+	),
+	forbid(
+		"B-54-workers-solver-scanner-not-to-bench",
+		{ path: WORKERS_SOLVER_SCANNER },
+		{ path: BENCH },
 	),
 
 	forbid(
@@ -346,7 +403,7 @@ const forbidden = [
 	forbid(
 		"B-71-app-not-to-workers-internal",
 		{ path: APP },
-		{ path: WORKERS, pathNot: [WORKERS_PUBLIC] },
+		{ path: WORKERS, pathNot: WORKERS_PUBLIC },
 	),
 	forbid("B-72-app-is-top-level", { pathNot: [APP] }, { path: APP }),
 	forbid(
@@ -382,6 +439,16 @@ const forbidden = [
 		"B-77-ui-solver-scanner-only-from-same-view",
 		{ pathNot: [UI_SOLVER_SCANNER, SOLVER_SCANNER] },
 		{ path: UI_SOLVER_SCANNER },
+	),
+	forbid(
+		"B-78-solver-scanner-not-to-workers-bench-public",
+		{ path: SOLVER_SCANNER },
+		{ path: WORKERS_BENCH_PUBLIC },
+	),
+	forbid(
+		"B-78-workers-solver-scanner-public-only-from-solver-scanner",
+		{ pathNot: [WORKERS, SOLVER_SCANNER] },
+		{ path: WORKERS_SOLVER_SCANNER_PUBLIC },
 	),
 
 	forbid(
