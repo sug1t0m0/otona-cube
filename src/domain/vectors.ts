@@ -1,5 +1,5 @@
-// テスト用の固定スクランブルと期待値。
-// 値の規範は ARCHITECTURE.md（4.3、4.5）と docs/experiments/README.md（3.2、4.3、4.4）にある。
+// テスト用の固定スクランブルと期待値、正当性のテストベクタ。
+// 値の規範は ARCHITECTURE.md（4.3、4.4、4.5）と docs/experiments/README.md（3.2、4.3、4.4）にある。
 
 import type { CubeWords, SearchResult } from "./contract.ts";
 import type { FaceletString } from "./facelet.ts";
@@ -14,6 +14,20 @@ export type RotationVector = {
 	readonly iterations: number;
 	readonly facelets: FaceletString;
 	readonly words: CubeWords;
+};
+
+/** 正当性条件の番号（ARCHITECTURE.md 4.4）。 */
+export type ValidityCondition = 1 | 2 | 3 | 4 | 5;
+
+/** 完成状態の 1 か所だけを変えて、条件を 1 つだけ破ったフェイスレット文字列。 */
+export type InvalidStateVector = {
+	/** 変えた内容。 */
+	readonly description: string;
+	/** 破る条件。center は、各面の 5 番がその面の文字であるという前提を破ることを表す。 */
+	readonly violates: ValidityCondition | "center";
+	/** 色の組を、どのパーツとしても読めない位置がある。 */
+	readonly hasUnknownPiece: boolean;
+	readonly facelets: FaceletString;
 };
 
 /** スクランブルを適用した状態を、手数上限 maxDepth で解いた結果。 */
@@ -115,6 +129,88 @@ export const ROTATION_VECTORS: readonly RotationVector[] = [
 		"UBULURUFURURFRBRDRFUFLFRFDFDFDLDRDBDLULBLFLDLBUBRBLBDB",
 		{ corners: 0x0000_0039_8a41_8820n, edges: 0x0deb_38bd_ab49_ca30n },
 	),
+];
+
+/**
+ * 不正な状態のテストベクタ（ARCHITECTURE.md 4.4）。どれも形式は満たす。
+ * 正当な状態のテストベクタは、ROTATION_VECTORS の 10 本である。
+ */
+export const INVALID_STATE_VECTORS: readonly InvalidStateVector[] = [
+	{
+		description: "コーナー 1 個をねじる（URF の向きを 1 にする）",
+		violates: 3,
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUUUUUFURRRRRRRRFFRFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description: "エッジ 1 個を反転する（UF の向きを 1 にする）",
+		violates: 4,
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUUUUFURRRRRRRRRFUFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description: "コーナー 2 個を入れ替える（URF と UFL）",
+		violates: 5,
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUUUUUUFRRRRRRRRRFLFFFFFFDDDDDDDDDLLFLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description: "エッジ 2 個を入れ替える（UR と UF）",
+		violates: 5,
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUUUUUURFRRRRRRRFRFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description: "同じコーナーが 2 つある（UFL の位置にも URF を置く）",
+		violates: 1,
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUUUUUURRRRRRRRRRFFFFFFFFDDDDDDDDDLLFLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description: "同じエッジが 2 つある（UF の位置にも UR を置く）",
+		violates: 2,
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUUUUUURRRRRRRRRFRFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description:
+			"コーナーの配色の順が逆である（R1 と F3 のステッカーを貼り替える）",
+		violates: 1,
+		hasUnknownPiece: true,
+		facelets: toFaceletString(
+			"UUUUUUUUUFRRRRRRRRFFRFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description:
+			"実在しない色の組のエッジがある（F2 と D2 のステッカーを貼り替える）",
+		violates: 2,
+		hasUnknownPiece: true,
+		facelets: toFaceletString(
+			"UUUUUUUUURRRRRRRRRFDFFFFFFFDFDDDDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
+	{
+		description:
+			"センターが面の文字と違う（U5 と D5 のステッカーを貼り替える）",
+		violates: "center",
+		hasUnknownPiece: false,
+		facelets: toFaceletString(
+			"UUUUDUUUURRRRRRRRRFFFFFFFFFDDDDUDDDDLLLLLLLLLBBBBBBBBB",
+		),
+	},
 ];
 
 const identity = (

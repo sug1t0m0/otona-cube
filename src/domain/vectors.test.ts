@@ -6,12 +6,13 @@ import {
 	BENCH_SEARCH_VECTORS,
 	FAILED_BOUND_NODES,
 	IDENTITY_VECTORS,
+	INVALID_STATE_VECTORS,
 	ROTATION_VECTORS,
 	SEARCH_VECTORS,
 	SOLVED_WORDS,
 } from "./vectors.ts";
 
-// 値そのものの正しさは、各 step のテストが実装の出力と照合して確かめる。
+// 値そのものの正しさは、各 step と cube-input/ のテストが、実装の出力と照合して確かめる。
 // ここでは、状態遷移を使わずに分かる範囲で、転記の誤りを検出する。
 
 const sum = (values: readonly number[]): number =>
@@ -98,6 +99,89 @@ describe("ROTATION_VECTORS", () => {
 
 	it("superflip のコーナーは完成状態と同じ", () => {
 		expect(ROTATION_VECTORS.at(-1)?.words.corners).toBe(SOLVED_WORDS.corners);
+	});
+});
+
+describe("INVALID_STATE_VECTORS", () => {
+	/** 完成状態と色が違うフェイスレットの名前と、その色。 */
+	const changesOf = (facelets: string): Readonly<Record<string, string>> =>
+		Object.fromEntries(
+			[...SOLVED_FACELETS].flatMap((face, position) => {
+				const color = facelets.charAt(position);
+				return color === face ? [] : [[`${face}${(position % 9) + 1}`, color]];
+			}),
+		);
+
+	// 変わる色は、内容の欄から、ARCHITECTURE.md 4.4 の「フェイスレット文字列への変換」に従って求めた。
+	it("ARCHITECTURE.md 4.4 の表と同じ順に 9 行あり、内容に当たるステッカーだけが完成状態と違う", () => {
+		expect(
+			INVALID_STATE_VECTORS.map(
+				({ description, violates, hasUnknownPiece, facelets }) => ({
+					description,
+					violates,
+					hasUnknownPiece,
+					changes: changesOf(facelets),
+				}),
+			),
+		).toEqual([
+			{
+				description: "コーナー 1 個をねじる（URF の向きを 1 にする）",
+				violates: 3,
+				hasUnknownPiece: false,
+				changes: { U9: "F", R1: "U", F3: "R" },
+			},
+			{
+				description: "エッジ 1 個を反転する（UF の向きを 1 にする）",
+				violates: 4,
+				hasUnknownPiece: false,
+				changes: { U8: "F", F2: "U" },
+			},
+			{
+				description: "コーナー 2 個を入れ替える（URF と UFL）",
+				violates: 5,
+				hasUnknownPiece: false,
+				changes: { R1: "F", F3: "L", F1: "R", L3: "F" },
+			},
+			{
+				description: "エッジ 2 個を入れ替える（UR と UF）",
+				violates: 5,
+				hasUnknownPiece: false,
+				changes: { R2: "F", F2: "R" },
+			},
+			{
+				description: "同じコーナーが 2 つある（UFL の位置にも URF を置く）",
+				violates: 1,
+				hasUnknownPiece: false,
+				changes: { F1: "R", L3: "F" },
+			},
+			{
+				description: "同じエッジが 2 つある（UF の位置にも UR を置く）",
+				violates: 2,
+				hasUnknownPiece: false,
+				changes: { F2: "R" },
+			},
+			{
+				description:
+					"コーナーの配色の順が逆である（R1 と F3 のステッカーを貼り替える）",
+				violates: 1,
+				hasUnknownPiece: true,
+				changes: { R1: "F", F3: "R" },
+			},
+			{
+				description:
+					"実在しない色の組のエッジがある（F2 と D2 のステッカーを貼り替える）",
+				violates: 2,
+				hasUnknownPiece: true,
+				changes: { F2: "D", D2: "F" },
+			},
+			{
+				description:
+					"センターが面の文字と違う（U5 と D5 のステッカーを貼り替える）",
+				violates: "center",
+				hasUnknownPiece: false,
+				changes: { U5: "D", D5: "U" },
+			},
+		]);
 	});
 });
 
