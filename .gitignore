@@ -2,7 +2,7 @@
 node_modules/
 dist/
 target/
-src/solvers/step6-wasm/pkg/
+src/solvers/step5-wasm/pkg/
 *.tsbuildinfo
 
 # ローカル環境

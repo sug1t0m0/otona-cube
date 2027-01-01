@@ -9,8 +9,8 @@ export const SOLVER_IDS = [
 	"step2-cubie",
 	"step3-number-bug",
 	"step4-bigint",
-	"step5-typedarray",
-	"step6-wasm",
+	"step5-wasm",
+	"step6-typedarray",
 ] as const;
 export type SolverId = (typeof SOLVER_IDS)[number];
 

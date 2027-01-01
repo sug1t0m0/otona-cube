@@ -51,7 +51,7 @@
 ```
 .
 ├── crates/
-│   └── solver-wasm/              Rust クレート（step6-wasm と Phase 2 のソルバー）
+│   └── solver-wasm/              Rust クレート（step5-wasm と Phase 2 のソルバー）
 ├── docs/
 │   └── experiments/
 │       ├── README.md             実験計画と評価手法（規範）
@@ -63,7 +63,7 @@
 │   │   ├── index.ts              実装済みソルバーの一覧（registry）
 │   │   ├── step<番号>-<名前>/    ソルバー実装（step ごとに 1 つ）
 │   │   │   └── index.ts          step の公開入口（各 step に共通）
-│   │   └── step6-wasm/           Rust クレートを呼ぶ薄いアダプタ
+│   │   └── step5-wasm/           Rust クレートを呼ぶ薄いアダプタ
 │   │       ├── index.ts
 │   │       └── pkg/              wasm-pack 生成物（Git 管理外）
 │   ├── bench/                    評価と計測（ランナー、入力生成、検証）
@@ -93,7 +93,7 @@
 
 | ディレクトリ | 責務 | 持たないもの |
 |---|---|---|
-| `crates/solver-wasm/` | Rust による 64bit × 2 の状態遷移エンジン、`step6-wasm` が呼ぶ操作（連続回転と IDDFS）、Phase 2 の Kociemba 2-phase。内部構成は [3.7](#37-rust-クレートの内部構成) | DOM や JS API へのアクセス、乱数、時間計測 |
+| `crates/solver-wasm/` | Rust による 64bit × 2 の状態遷移エンジン、`step5-wasm` が呼ぶ操作（連続回転と IDDFS）、Phase 2 の Kociemba 2-phase。内部構成は [3.7](#37-rust-クレートの内部構成) | DOM や JS API へのアクセス、乱数、時間計測 |
 | `docs/experiments/` | 実験計画と評価手法の規範（`README.md`）、実験記録の雛形（`_template.md`）、step ごとの実験記録と証跡 | ソフトウェアの構成と依存境界（本書に書く）、コード |
 | `src/domain/` | 18 種の回転記号（Move）と数値 ID（0..17）の定義。スクランブル表記のパースとフォーマット。テスト用固定スクランブルと期待値の定数（値の規範は本書の 4 章と docs/experiments/README.md）。ソルバー ID の一覧。全 step 共通の入出力契約（型）。フェイスレット文字列の形式（文字数と文字種）の検証 | キューブの状態を表すクラスやデータ構造、回転による状態遷移のロジック、フェイスレット文字列が表す状態の解釈、乱数、他ディレクトリや外部パッケージへの依存 |
 | `src/solvers/index.ts` | 実装済みソルバーの一覧（registry）。各 step の公開入口が公開する契約の値を、step の番号順に並べる（[4.2](#42-共通入出力契約)） | アルゴリズム |
@@ -112,10 +112,10 @@
 `src/solvers/` には、共通契約（`src/domain/`、[4.2](#42-共通入出力契約)）を満たす複数のソルバー実装を並べて置く。
 
 - 実装は step ごとのディレクトリ（`src/solvers/step*/`）に分ける。各 step は、状態表現、Move の適用、探索、フェイスレット文字列への変換を自前で持つ。step の間でコードを共有しない（`B-20`）。
-- step には、TypeScript だけで書いた実装群と、`step6-wasm` がある。`step6-wasm` は `crates/solver-wasm` を呼び出す薄いアダプタである。初期化、型変換、エラーの変換だけを行う（[3.5](#35-wasm-生成物の配置と境界)）。
+- step には、TypeScript だけで書いた実装群と、`step5-wasm` がある。`step5-wasm` は `crates/solver-wasm` を呼び出す薄いアダプタである。初期化、型変換、エラーの変換だけを行う（[3.5](#35-wasm-生成物の配置と境界)）。
 - `src/solvers/index.ts` が、実装済みの step を一覧にする（registry）。
 - step は 1 つずつ追加する。依存ルールと契約は、まだ作成していない step も最初からカバーする。
-- どの step が何を実験するか（状態表現、前の step から変える変数、検証での扱い）は、[docs/experiments/README.md](docs/experiments/README.md#2-実験計画) で定める。本書は step の一覧を持たない。
+- どの step が何を実験するか（状態表現、基準にする step と、そこから変える変数、検証での扱い）は、[docs/experiments/README.md](docs/experiments/README.md#2-実験計画) で定める。本書は step の一覧を持たない。
 
 ### 2.5 レイヤと依存方向
 
@@ -131,7 +131,7 @@ flowchart TD
   bench["bench"]
   steps["solvers/step*"]
   domain["domain"]
-  pkg["step6-wasm/pkg"]
+  pkg["step5-wasm/pkg"]
   crate["crates/solver-wasm"]
 
   app -->|"solver-scanner のみ"| renderer
@@ -146,7 +146,7 @@ flowchart TD
   steps --> domain
   renderer --> domain
   vision --> domain
-  steps -.->|"step6 のみ"| pkg
+  steps -.->|"step5 のみ"| pkg
   crate -.->|"ビルドで生成"| pkg
 ```
 
@@ -159,7 +159,7 @@ flowchart TD
 | ビュー | ディレクトリ | 段階 | 内容 | 使う層 |
 |---|---|---|---|---|
 | Benchmark Lab | `src/app/benchmark-lab/` | Phase 1 | registry に登録されたソルバー実装をブラウザ上で実行し、計測値と検証の結果を比較表示する | `workers` 公開面（その先で `bench` と各 step） |
-| 3D Solver & Scanner | `src/app/solver-scanner/` | Phase 2 | Kociemba 2-phase ソルバー、Three.js の 3D ガイド、Web カメラによる 6 面認識を統合した実用画面 | `workers` 公開面（その先で `step6-wasm`）、`renderer`、`vision` |
+| 3D Solver & Scanner | `src/app/solver-scanner/` | Phase 2 | Kociemba 2-phase ソルバー、Three.js の 3D ガイド、Web カメラによる 6 面認識を統合した実用画面 | `workers` 公開面（その先で `step5-wasm`）、`renderer`、`vision` |
 
 - 2 つのビューは相互に import しない。共有する部品とビューの切り替えは、`src/app/` のビュー以外の部分（共通部）に置く。
 - Benchmark Lab は `renderer` と `vision` を import しない。計測中に 3D 描画を動かさないためである。
@@ -171,7 +171,7 @@ flowchart TD
 実行時の流れは次の 2 系統である。
 
 - 計測（Benchmark Lab）: `app` → `workers/client.ts` → Worker 内の `bench` → 各 step → 結果を `app` へ返す。
-- 解法（3D Solver & Scanner）: カメラ画像 → `vision`（フェイスレット文字列）→ `workers` → Worker 内の `step6-wasm`（Rust 側で正当性検証と 2-phase）→ 解の Move 列 → `renderer`（手順ガイド）。
+- 解法（3D Solver & Scanner）: カメラ画像 → `vision`（フェイスレット文字列）→ `workers` → Worker 内の `step5-wasm`（Rust 側で正当性検証と 2-phase）→ 解の Move 列 → `renderer`（手順ガイド）。
 
 ### 2.7 Worker プロトコル
 
@@ -223,7 +223,7 @@ flowchart TD
 | グループ | 対象 |
 |---|---|
 | 公開入口 | `src/solvers/index.ts` と各 `src/solvers/step*/index.ts` |
-| step 内部 | `src/solvers/step*/` 配下のうち `index.ts` 以外（`step6-wasm/pkg/` を含む） |
+| step 内部 | `src/solvers/step*/` 配下のうち `index.ts` 以外（`step5-wasm/pkg/` を含む） |
 | W 公開面 | `src/workers/protocol.ts` と `src/workers/client.ts` |
 | W 内部 | `src/workers/` 配下の上記以外（`*.worker.ts` とその補助モジュール） |
 | app 共通部 | `src/app/` 配下のうち、2 つのビューのディレクトリ以外 |
@@ -266,7 +266,7 @@ flowchart TD
 | `B-20` | step 間で相互に import しない |
 | `B-21` | step が import できるのは `domain` と自 step 内だけとする |
 | `B-22` | `solvers` の外から import できるのは `solvers/index.ts` と `step*/index.ts` だけとする（step 内部への deep import の禁止） |
-| `B-30` | `step6-wasm/pkg/` を import できるのは、`step6-wasm/` 内の `pkg/` 以外のファイルだけとする |
+| `B-30` | `step5-wasm/pkg/` を import できるのは、`step5-wasm/` 内の `pkg/` 以外のファイルだけとする |
 | `B-40` | `bench` が import できるのは `domain` と `solvers` の公開入口だけとする |
 | `B-50` | `*.worker.ts` はどのモジュールからも import しない |
 | `B-51` | `workers` の外から import できるのは `workers/protocol.ts` と `workers/client.ts` だけとする |
@@ -290,7 +290,7 @@ step の規則は個別のディレクトリ名を列挙せず、正規表現で
 | `B-20` | `^src/solvers/(step[^/]+)/` | `^src/solvers/step[^/]+/` に一致し、`^src/solvers/$1/` に一致しないもの |
 | `B-21` | `^src/solvers/(step[^/]+)/` | `^src/domain/` にも `^src/solvers/$1/` にも一致しないもの |
 | `B-22` | `^src/solvers/` に一致しないもの | `^src/solvers/` に一致し、`^src/solvers/index\.ts$` にも `^src/solvers/step[^/]+/index\.ts$` にも一致しないもの |
-| `B-30` | `^src/solvers/step6-wasm/` に一致しないもの | `^src/solvers/step6-wasm/pkg/` |
+| `B-30` | `^src/solvers/step5-wasm/` に一致しないもの | `^src/solvers/step5-wasm/pkg/` |
 
 `$1` は、from 側のパスで捕捉した step のディレクトリ名を to 側で参照するグループ参照である。
 
@@ -302,23 +302,23 @@ step の規則は個別のディレクトリ名を列挙せず、正規表現で
 |---|---|
 | ソース | `crates/solver-wasm/`（クレート種別は `cdylib` と `rlib`） |
 | 生成コマンド | `wasm-pack build`（ターゲットは `web`） |
-| 出力先 | `src/solvers/step6-wasm/pkg/` |
+| 出力先 | `src/solvers/step5-wasm/pkg/` |
 | 生成物 | JS グルー（ES モジュール）、型定義（`.d.ts`）、`.wasm` バイナリ |
 | Git 管理 | しない（`.gitignore` に明記する） |
 | フォーマット・静的解析 | 対象外にする |
 | 手による編集 | しない |
 
-- 生成物を step6-wasm の内側に置くのは、バインディングが step6-wasm の内部実装だからである。`B-22` により外からは `step6-wasm/index.ts` しか見えず、追加の規則は `B-30` の 1 本で足りる。
+- 生成物を step5-wasm の内側に置くのは、バインディングが step5-wasm の内部実装だからである。`B-22` により外からは `step5-wasm/index.ts` しか見えず、追加の規則は `B-30` の 1 本で足りる。
 - ターゲットを `web` にするのは、ES モジュールと明示的な初期化関数が得られ、Vite（メインスレッドと Worker の両方）で追加プラグインなしに扱え、Node.js 上のテストでもバイト列を渡して初期化できるからである。
 
 **境界**
 
-- TypeScript から Wasm へ至る経路は `step6-wasm/index.ts` → `step6-wasm/pkg/` の 1 本だけとする（`B-22` `B-30`）。
+- TypeScript から Wasm へ至る経路は `step5-wasm/index.ts` → `step5-wasm/pkg/` の 1 本だけとする（`B-22` `B-30`）。
 - TypeScript は `crates/` 配下を import しない（`B-03`）。両者をつなぐのは生成物だけである。
 - 依存検査では `pkg/` を参照先として認識するが、その内部はたどらない（生成コードを検査対象にしない）。
-- Phase 2 の 2-phase ソルバーも同じ Wasm モジュールに含まれる。TypeScript からは `step6-wasm` の公開入口を通じて呼び、Wasm への経路を 1 本に保つ。
+- Phase 2 の 2-phase ソルバーも同じ Wasm モジュールに含まれる。TypeScript からは `step5-wasm` の公開入口を通じて呼び、Wasm への経路を 1 本に保つ。
 
-**アダプタ（`step6-wasm`）の要件**
+**アダプタ（`step5-wasm`）の要件**
 
 - 初期化は明示的な非同期関数で行う。モジュールの評価時には Wasm を読み込まない。
 - 初期化関数は Wasm バイナリの供給元（バイト列、コンパイル済みモジュール、URL）を引数で受け取れるようにする。省略時は生成グルーの既定の解決に任せる。
@@ -335,7 +335,7 @@ step の規則は個別のディレクトリ名を列挙せず、正規表現で
 - テストファイルは、置かれたディレクトリと同じ依存規則に従う。追加で `vitest` と Node.js 組み込みモジュールを import できる。
 - 各 step のテストは、`domain` が持つ固定スクランブルと期待値（本書と docs/experiments/README.md のテストベクタ）で自分自身を検証する。step のテストから他 step を import することはできない（`B-20`）。
 - 複数の step を比較するテストは `src/bench/` に置く。
-- TypeScript と Wasm の呼び出し確認テストは `src/solvers/step6-wasm/` に置く。
+- TypeScript と Wasm の呼び出し確認テストは `src/solvers/step5-wasm/` に置く。
 - Rust のテストはクレート内に置き、ネイティブ（`cargo test`）で実行する。
 
 ### 3.7 Rust クレートの内部構成
@@ -349,24 +349,24 @@ step の規則は個別のディレクトリ名を列挙せず、正規表現で
 | モジュール | 層 | 責務 | 依存してよいもの |
 |---|---|---|---|
 | `lib.rs` | FFI 境界 | `wasm-bindgen` による公開関数。引数の受け取り、コアの呼び出し、結果の詰め替えだけを行う | 下の全モジュール、`wasm-bindgen` |
-| `step6` | コア | `step6-wasm` が呼ぶ操作。連続回転と IDDFS | `engine`、`moves` |
+| `step5` | コア | `step5-wasm` が呼ぶ操作。連続回転と IDDFS | `engine`、`moves` |
 | `kociemba` | コア | Phase 2 の 2-phase ソルバー（座標、下界表、探索） | `engine`、`moves` |
 | `engine` | コア | 64bit × 2 の状態遷移エンジン。`corners: u64` と `edges: u64` からなる 16 バイトの `Copy` 構造体、Move の適用、完成判定、フェイスレット文字列との相互変換と正当性検証 | `moves` |
 | `moves` | コア | Move の数値 ID（0..17）、面と回転量、逆手 | なし |
 
 ```
 lib.rs（FFI 境界）
-  ├─→ step6（連続回転・IDDFS）─┐
+  ├─→ step5（連続回転・IDDFS）─┐
   └─→ kociemba（Phase 2）──────┴─→ engine（64bit × 2 の状態遷移）─→ moves（Move ID）
 ```
 
-`engine` は、`step6` と `kociemba` の両方が共有する基盤である。Phase 1 で検証したエンジンを、Phase 2 がそのまま使う。
+`engine` は、`step5` と `kociemba` の両方が共有する基盤である。Phase 1 で検証したエンジンを、Phase 2 がそのまま使う。
 
 **規律**
 
 - R1: `wasm-bindgen` に依存するのは FFI 境界だけとする。
-- R2: `engine` は `step6`、`kociemba`、FFI 境界に依存しない。
-- R3: `step6` と `kociemba` は互いに依存しない。
+- R2: `engine` は `step5`、`kociemba`、FFI 境界に依存しない。
+- R3: `step5` と `kociemba` は互いに依存しない。
 - R4: FFI 境界が受け渡すのは、バイト列（`&[u8]` の Move ID 列など）とプリミティブ値だけとする。JS のオブジェクトやコールバックを受け取らない。FFI 境界はロジックを持たない。
 - R5: 回転列の適用（反復を含む）と探索は、1 回の FFI 呼び出しの中で完結させる。ループの途中で JS と Wasm の境界をまたがない。
 - R6: コアは `cargo test` だけで検証できる。
@@ -393,7 +393,7 @@ R6 と R8 は機械検証する。R1〜R5 と R7 はレビュー規律とする�
 | Move の数値 ID（0..17） | [4.1](#41-move-と表記) | `src/domain/` | `moves` |
 | フェイスレット形式 | [4.3](#43-フェイスレット表現共通出力形式) | 各 step の出力 | `engine` |
 | 64bit × 2 のビットレイアウト | [4.5](#45-64bit--2-ビットレイアウト) | このレイアウトを内部表現にする step | `engine` |
-| 探索の試行順と枝刈り | [docs/experiments/README.md](docs/experiments/README.md#43-種目-b-iddfs-最短解探索) | 各 step | `step6` |
+| 探索の試行順と枝刈り | [docs/experiments/README.md](docs/experiments/README.md#43-種目-b-iddfs-最短解探索) | 各 step | `step5` |
 
 同期が保たれていることは、テストベクタと実装の間の比較で確かめる。方法は [docs/experiments/README.md](docs/experiments/README.md#3-等価性検証) で定める。
 

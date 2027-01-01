@@ -194,8 +194,8 @@ const DOMAIN = "src/domain/to.ts";
 const SOLVERS_INDEX = "src/solvers/index.ts";
 const STEP1_ENTRY = "src/solvers/step1-facelet/index.ts";
 const STEP1_INTERNAL = "src/solvers/step1-facelet/to.ts";
-const STEP6_ENTRY = "src/solvers/step6-wasm/index.ts";
-const WASM_PKG = "src/solvers/step6-wasm/pkg/solver_wasm.js";
+const STEP5_ENTRY = "src/solvers/step5-wasm/index.ts";
+const WASM_PKG = "src/solvers/step5-wasm/pkg/solver_wasm.js";
 // 計画にない step。step の規則がディレクトリ名に依存しないことを確かめる。
 const NEW_STEP_ENTRY = "src/solvers/step99-not-planned/index.ts";
 const NEW_STEP_INTERNAL = "src/solvers/step99-not-planned/to.ts";
@@ -215,7 +215,7 @@ const MODULES = [
 	SOLVERS_INDEX,
 	STEP1_ENTRY,
 	STEP1_INTERNAL,
-	STEP6_ENTRY,
+	STEP5_ENTRY,
 	WASM_PKG,
 	NEW_STEP_ENTRY,
 	NEW_STEP_INTERNAL,
@@ -239,7 +239,7 @@ const TARGETS = [
 	"vitest",
 	"dev-tool",
 ];
-const STEP_ENTRIES = [STEP1_ENTRY, STEP6_ENTRY, NEW_STEP_ENTRY];
+const STEP_ENTRIES = [STEP1_ENTRY, STEP5_ENTRY, NEW_STEP_ENTRY];
 
 /**
  * マトリクスの行。`allowed` 以外の列はすべて B-00 の違反になる。
@@ -261,8 +261,8 @@ const ROWS: Row[] = [
 		rowId: "B-21",
 	},
 	{
-		from: "src/solvers/step6-wasm/from.ts",
-		allowed: [DOMAIN, STEP6_ENTRY, WASM_PKG],
+		from: "src/solvers/step5-wasm/from.ts",
+		allowed: [DOMAIN, STEP5_ENTRY, WASM_PKG],
 		rowId: "B-21",
 	},
 	{
@@ -490,8 +490,8 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 	{
 		id: "B-20",
 		from: "src/solvers/step1-facelet/cross.test.ts",
-		to: STEP6_ENTRY,
-		code: 'import { value } from "../step6-wasm/index.ts";\n',
+		to: STEP5_ENTRY,
+		code: 'import { value } from "../step5-wasm/index.ts";\n',
 	},
 ];
 
@@ -526,7 +526,7 @@ const VALID_PROJECT: Files = {
 	...Object.fromEntries(MODULES.map((path) => [path, MODULE])),
 	// 生成物の内部はたどらない。
 	[WASM_PKG]: 'import "./missing.js";\nexport const value = 1;\n',
-	[STEP6_ENTRY]: 'export { value } from "./pkg/solver_wasm.js";\n',
+	[STEP5_ENTRY]: 'export { value } from "./pkg/solver_wasm.js";\n',
 	// Worker の生成は import に数えない。
 	[CLIENT]:
 		'export const create = () => new Worker(new URL("./to.worker.ts", import.meta.url), { type: "module" });\n',

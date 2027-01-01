@@ -13,7 +13,7 @@
 		"dev": "pnpm build:wasm && vite",
 		"build": "pnpm build:wasm && vite build",
 		"preview": "vite preview",
-		"build:wasm": "cargo fetch --locked && wasm-pack build crates/solver-wasm --target web --release --no-pack --out-dir ../../src/solvers/step6-wasm/pkg",
+		"build:wasm": "cargo fetch --locked && wasm-pack build crates/solver-wasm --target web --release --no-pack --out-dir ../../src/solvers/step5-wasm/pkg",
 		"typecheck": "tsc --build",
 		"lint": "pnpm lint:ts && pnpm lint:rust",
 		"lint:ts": "biome ci --error-on-warnings .",
