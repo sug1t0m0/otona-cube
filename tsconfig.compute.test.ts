@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 // 計算層の型検査が、DOM とアンビエント型（ARCHITECTURE.md 3.2）と、
 // undefined を確かめない添字アクセスを拒むことを、本物の設定で確かめる。
 
-const LAYERS = ["domain", "solvers", "bench", "workers"];
+const LAYERS = ["domain", "domain/cube-input", "solvers", "bench", "workers"];
 const FORBIDDEN = {
 	"dom-value.ts": 'document.title = "x";\n',
 	"dom-window.ts": "window.close();\n",

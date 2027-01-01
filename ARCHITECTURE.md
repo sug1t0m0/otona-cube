@@ -44,7 +44,9 @@
 - 複数パッケージのモノレポにはしない。単一の npm パッケージ内のディレクトリ分割と、Rust クレート 1 つ（`crates/solver-wasm`）で構成する。
 - 技術スタック: pnpm / Vite / React 19 / TypeScript (strict) / Tailwind CSS v4 / Three.js / Vitest / Rust (`wasm-bindgen`, `wasm-pack`)。
 - 静的解析: Biome（TypeScript）、rustfmt と Clippy（Rust）、dependency-cruiser（依存境界）。
-- 状態のデータ構造は各 step の実験対象である。共通層（`src/domain/`）は状態表現を持たない。
+- 状態のデータ構造は各 step の実験対象である。共通層（`src/domain/` の共通部。`cube-input/` 以外を指す）は状態表現を持たない。
+- 手動入力の入力状態だけは、`src/domain/cube-input/` が持つ。step の状態表現とは別のもので、実験の対象にしない（[2.3](#23-各ディレクトリの責務)）。
+- 画面は、画面部品（`src/ui/`）と、結線と進行の制御（`src/app/`）に分ける。判定のロジックは、どちらにも置かない。
 
 ### 2.2 ディレクトリ構成
 
@@ -58,7 +60,8 @@
 │       ├── _template.md          実験記録の雛形
 │       └── <ソルバー ID>/        step ごとの実験記録と証跡
 ├── src/
-│   ├── domain/                   仕様と契約（状態表現を持たない）
+│   ├── domain/                   仕様と契約（共通部は状態表現を持たない）
+│   │   └── cube-input/           手動入力の入力状態と判定
 │   ├── solvers/
 │   │   ├── index.ts              実装済みソルバーの一覧（registry）
 │   │   ├── step<番号>-<名前>/    ソルバー実装（step ごとに 1 つ）
@@ -73,7 +76,10 @@
 │   │   └── *.worker.ts           Worker エントリポイント
 │   ├── renderer/                 3D 描画
 │   ├── vision/                   カメラ画像の色分類
-│   └── app/                      React UI（エントリ `main.tsx` を含む）
+│   ├── ui/                       React の画面部品
+│   │   ├── benchmark-lab/        Benchmark Lab の画面部品
+│   │   └── solver-scanner/       3D Solver & Scanner の画面部品
+│   └── app/                      結線と進行の制御（エントリ `main.tsx` を含む）
 │       ├── benchmark-lab/        Benchmark Lab ビュー（Phase 1）
 │       └── solver-scanner/       3D Solver & Scanner ビュー（Phase 2）
 ├── public/
@@ -84,9 +90,11 @@
 ```
 
 - `src/` 直下にはモジュールを置かない。すべてのモジュールは上記いずれかのディレクトリに属する。
+- `src/domain/` は、共通部（`cube-input/` 以外）と `cube-input/` に分ける。
 - `src/solvers/` 直下に置けるのは、`index.ts`、そのテスト（`index.test.ts`）、step のディレクトリだけとする。step ではないもの（配線確認用の代役など）は置かない。
 - step のディレクトリ名は `step<番号>-<名前>` の形にする。ソルバー ID はこのディレクトリ名と同一にする。
-- JSX（`.tsx`）は `src/app/` にだけ置く。
+- `src/ui/` の構成は `src/app/` にそろえる。ビュー別のディレクトリ（`benchmark-lab/`、`solver-scanner/`）と、それ以外の共通部からなる。
+- JSX（`.tsx`）は `src/app/` と `src/ui/` にだけ置く。
 - 実験計画、評価手法、実験記録は `docs/experiments/` に置く。`src/` 配下のコードは `docs/` 配下を import しない（`B-03`）。
 
 ### 2.3 各ディレクトリの責務
@@ -95,17 +103,43 @@
 |---|---|---|
 | `crates/solver-wasm/` | Rust による 64bit × 2 の状態遷移エンジン、`step5-wasm` が呼ぶ操作（連続回転と IDDFS）、Phase 2 の Kociemba 2-phase。内部構成は [3.7](#37-rust-クレートの内部構成) | DOM や JS API へのアクセス、乱数、時間計測 |
 | `docs/experiments/` | 実験計画と評価手法の規範（`README.md`）、実験記録の雛形（`_template.md`）、step ごとの実験記録と証跡 | ソフトウェアの構成と依存境界（本書に書く）、コード |
-| `src/domain/` | 18 種の回転記号（Move）と数値 ID（0..17）の定義。スクランブル表記のパースとフォーマット。テスト用固定スクランブルと期待値の定数（値の規範は本書の 4 章と docs/experiments/README.md）。ソルバー ID の一覧。全 step 共通の入出力契約（型）。フェイスレット文字列の形式（文字数と文字種）の検証 | キューブの状態を表すクラスやデータ構造、回転による状態遷移のロジック、フェイスレット文字列が表す状態の解釈、乱数、他ディレクトリや外部パッケージへの依存 |
+| `src/domain/`（共通部。`cube-input/` 以外） | 18 種の回転記号（Move）と数値 ID（0..17）の定義。スクランブル表記のパースとフォーマット。テスト用固定スクランブルと期待値の定数（値の規範は本書の 4 章と docs/experiments/README.md）。ソルバー ID の一覧。全 step 共通の入出力契約（型）。フェイスレット文字列の形式（文字数と文字種）の検証 | キューブの状態を表すクラスやデータ構造、回転による状態遷移のロジック、フェイスレット文字列が表す状態の解釈、乱数、`cube-input/`・他ディレクトリ・外部パッケージへの依存 |
+| `src/domain/cube-input/` | 手動入力の入力状態（中央の 6 マスは固定。残りの 48 マスは未選択を含む）の表現と、純粋な更新操作。選べる色の絞り込みの判定と、選べない理由の導出。正当性条件（[4.4](#44-キュービーレベルモデル)）の検査。入力が完了し、矛盾がないときの、フェイスレット文字列への確定 | Move の適用（状態遷移）、Move 列の探索、ソルバー。表示の文言と色。乱数。DOM、React。`domain` 以外のディレクトリや外部パッケージへの依存 |
 | `src/solvers/index.ts` | 実装済みソルバーの一覧（registry）。各 step の公開入口が公開する契約の値を、step の番号順に並べる（[4.2](#42-共通入出力契約)） | アルゴリズム |
 | `src/solvers/step*/` | 各 step の実装。状態表現、Move の適用、IDDFS、フェイスレット文字列への変換を自前で持つ（[2.4](#24-ソルバーの構成)） | 他 step のコード |
 | `src/bench/` | 評価と計測のランナー、時間計測、入力の決定的な生成、検証と判定のロジック、配線確認用の代役。何をどう評価するかは docs/experiments/README.md が定める | UI、Worker の制御、状態遷移の実装 |
 | `src/workers/` | Web Worker のエントリポイント、メッセージプロトコル、Worker を生成するクライアント | UI、描画 |
 | `src/renderer/` | Three.js による 3D キューブ描画、回転アニメーション、手順ガイド表示。表示用の状態は renderer の内部に閉じる | React、ソルバー呼び出し |
 | `src/vision/` | カメラフレーム（画素データ）から 6 面の色を分類し、フェイスレット文字列にするロジック | カメラデバイスの取得、React |
-| `src/app/` | React 19 と Tailwind CSS v4 による UI 統合。2 つのビュー（[2.6](#26-公開-web-アプリの-2-ビュー)）、ビューの切り替え、UI 状態、カメラ取得、各層の結線 | 重い計算（Worker 経由で行う） |
+| `src/ui/` | React 19 と Tailwind CSS v4 による画面部品。見た目と入力イベントだけを扱う。表示の文言、面と色の対応、表示だけに関わる状態を持つ。`solver-scanner/` は、手動入力の画面部品を持つ。対角ビューの投影の座標計算と、ひし形のマスの描画。表側と裏側の切り替え、並列表示、120° の回転。6 色のパレットと、選べない理由の表示。検査結果と、確定した文字列の表示 | 判定のロジック（パーツの向き、置換の偶奇、到達可能性など）、Worker との結線、外部との入出力 |
+| `src/app/` | React 19 による、各層の結線と進行の制御。エントリ（`main.tsx`）、2 つのビュー（[2.6](#26-公開-web-アプリの-2-ビュー)）、ビューの切り替え（どのビューを表示するかの状態と制御）、カメラ取得。`solver-scanner/` は、`domain/cube-input/` と `ui/solver-scanner/` を結び、入力状態、選択中のマス、Undo の履歴、絞り込みの有効・無効を束ねる | 判定のアルゴリズム、描画の細部、重い計算（Worker 経由で行う） |
 | `public/_headers` | 静的ホスティング時の HTTP ヘッダ | |
 
-`src/domain/` に置いてよい計算は、Move に関する純粋な計算（面と回転量の取得、逆手、逆手順）と、フェイスレット文字列の形式（文字数と文字種）の検証までである。キューブの状態に触れる計算は置かない。形式の検証は、文字列がどの状態を表すかも、実在する状態かどうかも見ない。状態遷移の基準実装（オラクル）も置かない。正しさの基準は [docs/experiments/README.md](docs/experiments/README.md#3-等価性検証) で定める。
+**`src/domain/` に置いてよい計算**
+
+共通部と `cube-input/` で分ける。
+
+- 共通部に置いてよいのは、Move に関する純粋な計算（面と回転量の取得、逆手、逆手順）と、フェイスレット文字列の形式（文字数と文字種）の検証までである。キューブの状態に触れる計算は置かない。形式の検証は、文字列がどの状態を表すかも、実在する状態かどうかも見ない。
+- `cube-input/` には、手動入力の入力状態に触れる計算を置いてよい。入力状態の更新、選べる色の絞り込み、正当性条件の検査、フェイスレット文字列への確定である。入力されたフェイスレットから、パーツの位置と向きを読み取ってよい。回転による状態遷移と、Move 列の探索は置かない。
+- どちらにも、状態遷移の基準実装（オラクル）は置かない。状態遷移の正しさの基準は [docs/experiments/README.md](docs/experiments/README.md#3-等価性検証) で定める。
+
+**手動入力での分担**
+
+3D Solver & Scanner の手動入力は、`domain/cube-input/`（判定）、`ui/solver-scanner/`（画面部品）、`app/solver-scanner/`（結線）の 3 つに分ける。
+
+- `domain/cube-input/` の判定は、同期の純粋関数にする。`app/solver-scanner/` が、Worker を介さずに呼ぶ。操作のたびに呼んでも、入力を待たせない計算量に収める。
+- 判定の結果（選べない理由、矛盾の理由と該当するマス）は、種類と対象を表すデータで返す。表示の文言と、面と色の対応は、`ui` が持つ。
+- `ui/solver-scanner/` は判定を呼ばない。結果を部品の入力として受け取る（レビュー規律）。
+- 表示だけに関わる状態（表示中の対角ビュー、向き）は、`ui` の部品が持ってよい。それ以外の状態は、`app/solver-scanner/` が束ねる。
+- 手動入力の画面は、利用者の操作に応じてだけ計算と描画を行う。動き続ける処理を持たない。
+- 正当性の検査は、Rust の `engine` と分担する（[3.7](#37-rust-クレートの内部構成)）。
+
+**`src/ui/` へ移す前の画面部品**
+
+次の 2 つは画面部品だが、`src/ui/` へ移すまで `src/app/` に置く。移すまでは、`src/app/` のその部分が描画の細部を持つ（[6 章](#6-後続の実装で確定する事項)）。これ以外の画面部品は、`src/ui/` に置く。
+
+- Benchmark Lab の画面部品。`src/app/benchmark-lab/` にあり、移す先は `src/ui/benchmark-lab/` である。
+- ページの枠と、ビューの切り替えの操作部の見た目。`src/app/` の共通部にあり、移す先は `src/ui/` の共通部である。
 
 ### 2.4 ソルバーの構成
 
@@ -124,20 +158,26 @@
 ```mermaid
 flowchart TD
   app["app"]
+  ui["ui"]
   renderer["renderer"]
   vision["vision"]
   wpub["workers 公開面"]
   wint["workers 内部"]
   bench["bench"]
   steps["solvers/step*"]
-  domain["domain"]
+  cubeinput["domain/cube-input"]
+  domain["domain 共通部"]
   pkg["step5-wasm/pkg"]
   crate["crates/solver-wasm"]
 
+  app --> ui
   app -->|"solver-scanner のみ"| renderer
   app -->|"solver-scanner のみ"| vision
   app --> wpub
+  app -->|"solver-scanner のみ"| cubeinput
   app --> domain
+  ui -->|"solver-scanner のみ"| cubeinput
+  ui --> domain
   wpub -.->|"Worker を生成"| wint
   wint --> bench
   wint --> steps
@@ -146,11 +186,12 @@ flowchart TD
   steps --> domain
   renderer --> domain
   vision --> domain
+  cubeinput --> domain
   steps -.->|"step5 のみ"| pkg
   crate -.->|"ビルドで生成"| pkg
 ```
 
-ソルバーとベンチマークは必ず Worker 内で実行する。`app` は計算層を直接 import せず、`workers` の公開面だけを窓口にする。
+ソルバーとベンチマークは必ず Worker 内で実行する。`app` は `solvers` と `bench` を直接 import せず、`workers` の公開面だけを窓口にする。`domain` の共通部は、`app` と `ui` から直接 import できる。`domain/cube-input/` の判定は、`app/solver-scanner/` が Worker を介さずに呼ぶ（[2.3](#23-各ディレクトリの責務)）。
 
 ### 2.6 公開 Web アプリの 2 ビュー
 
@@ -159,11 +200,13 @@ flowchart TD
 | ビュー | ディレクトリ | 段階 | 内容 | 使う層 |
 |---|---|---|---|---|
 | Benchmark Lab | `src/app/benchmark-lab/` | Phase 1 | registry に登録されたソルバー実装をブラウザ上で実行し、計測値と検証の結果を比較表示する | `workers` 公開面（その先で `bench` と各 step） |
-| 3D Solver & Scanner | `src/app/solver-scanner/` | Phase 2 | Kociemba 2-phase ソルバー、Three.js の 3D ガイド、Web カメラによる 6 面認識を統合した実用画面 | `workers` 公開面（その先で `step5-wasm`）、`renderer`、`vision` |
+| 3D Solver & Scanner | `src/app/solver-scanner/` | Phase 2 | キューブの初期状態の手動入力（対角ビューでの色の入力と、正当性の検査）、Kociemba 2-phase ソルバー、Three.js の 3D ガイド、Web カメラによる 6 面認識を統合した実用画面 | `domain/cube-input/`、`ui/solver-scanner/`、`workers` 公開面（その先で `step5-wasm`）、`renderer`、`vision` |
 
-- 2 つのビューは相互に import しない。共有する部品とビューの切り替えは、`src/app/` のビュー以外の部分（共通部）に置く。
+- 各ビューは、`src/app/` のディレクトリ（結線と進行の制御）と、`src/ui/` の同じ名前のディレクトリ（画面部品）からなる。責務の分け方と、`src/ui/` へ移す前の画面部品の扱いは、[2.3](#23-各ディレクトリの責務) で定める。
+- 2 つのビューは相互に import しない。`src/app/` でも `src/ui/` でも、ビューのディレクトリどうしは import しない。`src/ui/` のビューのディレクトリを外から import できるのは、`src/app/` の同じビューのディレクトリだけである。
+- ビューの切り替え（どのビューを表示するかの状態と制御）と、ビューが共有する結線は、`src/app/` のビュー以外の部分（共通部）に置く。ビューが共有する画面部品は、`src/ui/` の共通部に置く。ページの枠と、切り替えの操作部の見た目は、この画面部品に当たる。
 - Benchmark Lab は `renderer` と `vision` を import しない。計測中に 3D 描画を動かさないためである。
-- ビューを切り替えても、Benchmark Lab の計測と結果は失わない。3D 描画とカメラの取得は、3D Solver & Scanner を表示している間だけ動かす（レビュー規律）。
+- ビューを切り替えても、Benchmark Lab の計測と結果、手動入力の途中の状態は失わない。3D 描画とカメラの取得は、3D Solver & Scanner を表示している間だけ動かす（レビュー規律）。
 - `app` は実装済みソルバーの一覧を Worker 経由で取得する。`solvers/index.ts` を直接 import しない。
 - Benchmark Lab は、特定のソルバー実装への分岐を持たない。Worker から得た一覧と、`domain` が持つ定数だけから画面を組み立てる。実装ごとの違い（役割、持つ操作など）も一覧から読み取る。step を registry に登録すれば、画面を変えずに対象になる。
 - Benchmark Lab は判定のロジックを持たない。判定は Worker の中の `bench` が行い、`app` は受け取った結果をそのまま表示する。負の対照（[4.2](#42-共通入出力契約)）に固有の表示も、一覧の役割と、受け取った結果だけから組み立てる。結果の出し方は、[docs/experiments/README.md の 3.7](docs/experiments/README.md#37-benchmark-lab-での結果の提示) で定める。
@@ -171,7 +214,12 @@ flowchart TD
 実行時の流れは次の 2 系統である。
 
 - 計測（Benchmark Lab）: `app` → `workers/client.ts` → Worker 内の `bench` → 各 step → 結果を `app` へ返す。
-- 解法（3D Solver & Scanner）: カメラ画像 → `vision`（フェイスレット文字列）→ `workers` → Worker 内の `step5-wasm`（Rust 側で正当性検証と 2-phase）→ 解の Move 列 → `renderer`（手順ガイド）。
+- 解法（3D Solver & Scanner）: フェイスレット文字列 → `workers` → Worker 内の `step5-wasm`（Rust 側で正当性検証と 2-phase）→ 解の Move 列 → `renderer`（手順ガイド）。
+
+解法に渡すフェイスレット文字列は、次のどちらかで得る。
+
+- 手動入力: 利用者の操作 → `ui/solver-scanner/`（入力イベント）→ `app/solver-scanner/` → `domain/cube-input/`（更新、絞り込み、検査、確定）→ フェイスレット文字列。Worker を介さない。
+- カメラ認識: カメラ画像 → `vision` → フェイスレット文字列。
 
 ### 2.7 Worker プロトコル
 
@@ -203,9 +251,10 @@ flowchart TD
 | 区分 | 対象 | 使える実行環境 API | 型検査の条件 |
 |---|---|---|---|
 | 計算層 | `domain` `solvers` `bench` `workers` | ECMAScript 標準と、Worker で使える API（`WebAssembly`、`performance`、`postMessage` など） | `lib` に DOM を含めない（ECMAScript + `WebWorker`）。アンビエント型（Node.js、Vite クライアントなど）を読み込まない |
-| UI 層 | `renderer` `vision` `app` | 上記に加えて DOM | `lib` に DOM を含める |
+| UI 層 | `renderer` `vision` `ui` `app` | 上記に加えて DOM | `lib` に DOM を含める |
 
 - 計算層のコードは、この条件で型検査が通ることをもって DOM 非依存とみなす。`document` や `HTMLElement` への参照は型エラーになる。
+- `domain/cube-input/` は `domain` に含まれ、計算層である。UI 層の `ui` と `app` から呼ばれるが、自身は DOM に依存しない。
 - 計算層は UI 層を import できない（[3.3](#33-依存マトリクス)）ので、計算層の型検査に DOM 依存のコードが混入することはない。
 - テストファイルは環境区分の型検査から除外し、Node.js の型を含む別の設定で型検査する（[3.6](#36-テストコード)）。
 
@@ -222,25 +271,31 @@ flowchart TD
 
 | グループ | 対象 |
 |---|---|
+| domain 共通部 | `src/domain/` 配下のうち `cube-input/` 以外 |
 | 公開入口 | `src/solvers/index.ts` と各 `src/solvers/step*/index.ts` |
 | step 内部 | `src/solvers/step*/` 配下のうち `index.ts` 以外（`step5-wasm/pkg/` を含む） |
 | W 公開面 | `src/workers/protocol.ts` と `src/workers/client.ts` |
 | W 内部 | `src/workers/` 配下の上記以外（`*.worker.ts` とその補助モジュール） |
+| ui 共通部 | `src/ui/` 配下のうち、ビュー別のディレクトリ（`benchmark-lab/`、`solver-scanner/`）以外 |
 | app 共通部 | `src/app/` 配下のうち、2 つのビューのディレクトリ以外 |
 
-| from ＼ to | domain | 公開入口 | step 内部 | bench | W 公開面 | W 内部 | renderer | vision | app | 外部パッケージ |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `domain` | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
-| `solvers/step*/` | ✓ | ✗ | 自 step のみ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
-| `solvers/index.ts` | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
-| `bench` | ✓ | ✓ | ✗ | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
-| `workers` 内部 | ✓ | ✓ | ✗ | ✓ | `protocol.ts` のみ | ◎ | ✗ | ✗ | ✗ | なし |
-| `workers` 公開面 | ✓ | ✗ | ✗ | T | ◎ | ✗ | ✗ | ✗ | ✗ | なし |
-| `renderer` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ◎ | ✗ | ✗ | `three` のみ |
-| `vision` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ◎ | ✗ | なし |
-| `app` 共通部 | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ◎ と両ビュー | `three` 以外 |
-| `app/benchmark-lab/` | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ◎ と共通部 | `three` 以外 |
-| `app/solver-scanner/` | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✓ | ◎ と共通部 | `three` 以外 |
+| from ＼ to | domain 共通部 | `domain/cube-input/` | 公開入口 | step 内部 | bench | W 公開面 | W 内部 | renderer | vision | ui 共通部 | `ui/benchmark-lab/` | `ui/solver-scanner/` | app | 外部パッケージ |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `domain` 共通部 | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `domain/cube-input/` | ✓ | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `solvers/step*/` | ✓ | ✗ | ✗ | 自 step のみ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `solvers/index.ts` | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `bench` | ✓ | ✗ | ✓ | ✗ | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `workers` 内部 | ✓ | ✗ | ✓ | ✗ | ✓ | `protocol.ts` のみ | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `workers` 公開面 | ✓ | ✗ | ✗ | ✗ | T | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | なし |
+| `renderer` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ◎ | ✗ | ✗ | ✗ | ✗ | ✗ | `three` のみ |
+| `vision` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ◎ | ✗ | ✗ | ✗ | ✗ | なし |
+| `ui` 共通部 | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ◎ | ✗ | ✗ | ✗ | `react` と `react-dom` のみ |
+| `ui/benchmark-lab/` | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ◎ | ✗ | ✗ | `react` と `react-dom` のみ |
+| `ui/solver-scanner/` | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ◎ | ✗ | `react` と `react-dom` のみ |
+| `app` 共通部 | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ◎ と両ビュー | `three` 以外 |
+| `app/benchmark-lab/` | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ✓ | ✓ | ✗ | ◎ と共通部 | `three` 以外 |
+| `app/solver-scanner/` | ✓ | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✓ | ✓ | ✗ | ✓ | ◎ と共通部 | `three` 以外 |
 
 補足:
 
@@ -250,6 +305,8 @@ flowchart TD
 - `*.worker.ts` はどのモジュールからも import しない。Worker の生成は `new Worker(new URL("./x.worker.ts", import.meta.url), { type: "module" })` の形で行い、`?worker` 付きの import は使わない。
 - `app` が `bench` の型を必要とする場合は、`workers/protocol.ts` の再エクスポートを経由する。共通契約の型と定数は `domain` から直接 import できる。
 - `app` が使える外部パッケージは `package.json` の `dependencies` に宣言したものに限る。
+- `ui` は `workers` を import しない。表示に使う値は、`app` が部品の入力として渡す。
+- `ui/solver-scanner/` が `domain/cube-input/` から使うのは、型と定数である。判定は呼ばず、結果を部品の入力として受け取る（レビュー規律）。
 
 ### 3.4 規則一覧
 
@@ -263,6 +320,8 @@ flowchart TD
 | `B-03` | `src/` 配下のモジュールは `src/` の外（`crates/`、`docs/`、リポジトリ直下のファイルなど）を import しない。`src/` 直下にモジュールを置かない |
 | `B-10` | `domain` は `domain` 以外を import しない |
 | `B-11` | 計算層（`domain` `solvers` `bench` `workers`）と `vision` は、外部パッケージと Node.js 組み込みモジュールを import しない |
+| `B-12` | `domain` 共通部は `domain/cube-input/` を import しない |
+| `B-13` | `domain/cube-input/` を import できるのは、自身、`ui/solver-scanner/`、`app/solver-scanner/` だけとする |
 | `B-20` | step 間で相互に import しない |
 | `B-21` | step が import できるのは `domain` と自 step 内だけとする |
 | `B-22` | `solvers` の外から import できるのは `solvers/index.ts` と `step*/index.ts` だけとする（step 内部への deep import の禁止） |
@@ -271,15 +330,20 @@ flowchart TD
 | `B-50` | `*.worker.ts` はどのモジュールからも import しない |
 | `B-51` | `workers` の外から import できるのは `workers/protocol.ts` と `workers/client.ts` だけとする |
 | `B-52` | `workers` 公開面は、`workers` 内部と `solvers` を import しない。`bench` からは型のみ import できる |
-| `B-53` | `workers` は `renderer` `vision` `app` を import しない |
+| `B-53` | `workers` は `renderer` `vision` `ui` `app` を import しない |
 | `B-60` | `three` を import できるのは `renderer` だけとする。`renderer` が import できるのは `domain` と `three` だけとする |
 | `B-61` | `vision` が import できるのは `domain` だけとする |
-| `B-70` | `react` と `react-dom` を import できるのは `app` だけとする |
+| `B-70` | `react` と `react-dom` を import できるのは `ui` と `app` だけとする |
 | `B-71` | `app` は `solvers`、`bench`、`workers` 内部を import しない |
 | `B-72` | `app` を import できるのは `app` だけとする |
 | `B-73` | `renderer` と `vision` を import できるのは `app/solver-scanner/` だけとする |
 | `B-74` | `app/benchmark-lab/` と `app/solver-scanner/` は相互に import しない |
+| `B-75` | `ui` が import できるのは、`domain`、`ui`、`react`、`react-dom` だけとする |
+| `B-76` | `ui` を import できるのは `ui` と `app` だけとする |
+| `B-77` | `ui` のビュー別のディレクトリを import できるのは、自身と、`app` の同じビューのディレクトリだけとする |
 | `B-80` | テストファイル以外のコードは、テストファイルとテスト用パッケージを import しない |
+
+規則は重ねて適用する。`B-21` `B-40` `B-60` `B-61` `B-75` が挙げる `domain` のうち、`domain/cube-input/` を import できるのは、`B-13` が挙げるグループだけである。
 
 **step に関する規則のパス条件**
 
@@ -331,7 +395,7 @@ step の規則は個別のディレクトリ名を列挙せず、正規表現で
 
 ### 3.6 テストコード
 
-- テストはソースの隣に `*.test.ts`（`app` では `*.test.tsx` も可）として置く。
+- テストはソースの隣に `*.test.ts`（`app` と `ui` では `*.test.tsx` も可）として置く。
 - テストファイルは、置かれたディレクトリと同じ依存規則に従う。追加で `vitest` と Node.js 組み込みモジュールを import できる。
 - 各 step のテストは、`domain` が持つ固定スクランブルと期待値（本書と docs/experiments/README.md のテストベクタ）で自分自身を検証する。step のテストから他 step を import することはできない（`B-20`）。
 - 複数の step を比較するテストは `src/bench/` に置く。
@@ -361,6 +425,8 @@ lib.rs（FFI 境界）
 ```
 
 `engine` は、`step5` と `kociemba` の両方が共有する基盤である。Phase 1 で検証したエンジンを、Phase 2 がそのまま使う。
+
+正当性の検査は、TypeScript の `domain/cube-input/`（[2.3](#23-各ディレクトリの責務)）と分担する。手動入力のときの検査は `domain/cube-input/` が、解法の直前の正当性検証は `engine` が持つ。どちらも [4.4](#44-キュービーレベルモデル) の正当性条件に従う。2 つの結果が一致することの確かめ方は、`engine` の正当性検証を実装するときに定める（[6 章](#6-後続の実装で確定する事項)）。
 
 **規律**
 
@@ -419,8 +485,8 @@ R6 と R8 は機械検証する。R1〜R5 と R7 はレビュー規律とする�
 |---|---|---|
 | 4.1 | Move と表記 | 全 step、Rust、UI |
 | 4.2 | 共通入出力契約 | 全 step |
-| 4.3 | フェイスレット表現 | 全 step の出力、Phase 2 の入力 |
-| 4.4 | キュービーレベルモデル | 状態をパーツ単位で持つ step、Rust |
+| 4.3 | フェイスレット表現 | 全 step の出力、`domain/cube-input/`、Phase 2 の入力 |
+| 4.4 | キュービーレベルモデル | 状態をパーツ単位で持つ step、Rust、`domain/cube-input/`（正当性条件の検査） |
 | 4.5 | 64bit × 2 ビットレイアウト | このレイアウトを内部表現にする step、Rust |
 
 どの step がどの表現を使うかと、評価の手法（等価性検証、ベンチマークの種目、探索の手順）は、[docs/experiments/README.md](docs/experiments/README.md) で定める。
@@ -476,8 +542,9 @@ Move は面 `f`（0..5）と回転量 `k`（1 = 時計回り 90°、2 = 180°、
 | 64bit × 2 出力（拡張） | Move ID 列、反復回数 | 終状態の `corners` と `edges`（[4.5](#45-64bit--2-ビットレイアウト)） |
 
 - 入力は、どの操作も Move ID 列と整数だけである。キューブの状態を外から渡すことはない。開始状態は常に完成状態とする。
-- 状態を出力するときは 54 フェイスレット文字列にする。内部表現からの変換は各 step が自前で実装する。`domain` は変換のロジックを持たない。持つのは、文字列の型、形式（文字数と文字種）の検証、完成状態の定数、テストベクタだけである。
+- 状態を出力するときは 54 フェイスレット文字列にする。内部表現からの変換は各 step が自前で実装する。`domain` の共通部は変換のロジックを持たない。持つのは、文字列の型、形式（文字数と文字種）の検証、完成状態の定数、テストベクタだけである。
 - この 2 点により、各 step は内部表現を自由に選べる。状態の入力形式を解釈する必要もない。
+- `domain/cube-input/` は、手動入力の入力状態からフェイスレット文字列を作る（[2.3](#23-各ディレクトリの責務)）。これは step の内部表現からの変換ではなく、この契約の外にある。
 - 連続回転と拡張操作は、Move ID 列の全体を、反復回数だけ繰り返して適用する。反復は実装の内側で行い、途中の状態は返さない。反復回数が 1 のときは、列を 1 回適用する。
 - 反復回数を入力に持つのは、長い手数を、大きな列を渡さずに 1 回の呼び出しで適用するためである。Wasm の境界では、列は線形メモリへコピーされる。
 - 準備は、Wasm のインスタンス化や表の構築に使う。準備以外の操作は同期関数とする。
@@ -577,6 +644,8 @@ B  (U1 L7 D9 R3) (U2 L4 D8 R6) (U3 L1 D7 R9) (B1 B3 B9 B7) (B2 B6 B8 B4)
 ### 4.4 キュービーレベルモデル
 
 状態をパーツ単位で持つ step と Rust は、キューブをコーナー 8 個とエッジ 12 個の位置と向きで表す。Kociemba の two-phase アルゴリズムで使われるキュービーレベル表現と互換にする。番号、向きの定義、基本 6 手の表は、これらの実装で共通とする。
+
+`domain/cube-input/` は、入力されたフェイスレットを、この節の番号、向きの定義、正当性条件に従って検査する。フェイスレットの入力では、条件 1 と 2 は、各色の枚数が合うことと、各位置の色の組が実在するパーツで（コーナーは配色の順を含む）、同じパーツが重複しないことに当たる。Move の適用（合成則と基本 6 手の表）は使わない。
 
 **コーナー（位置とキュービーに共通の番号）**
 
@@ -749,6 +818,7 @@ Cloudflare Pages での静的配信を想定し、`public/_headers` でヘッダ
 | 項目 | 確定する内容 |
 |---|---|
 | FFI の戻り値 | 複数の値を返す操作での、結果の詰め方 |
-| Phase 2 の仕様 | 2-phase の座標・下界表・打ち切り条件、色分類の方式、3D 表示の構成、計測の実行中に 3D Solver & Scanner へ切り替えたときの扱い |
+| Phase 2 の仕様 | 2-phase の座標・下界表・打ち切り条件、色分類の方式、3D 表示の構成、計測の実行中に 3D Solver & Scanner へ切り替えたときの 3D 描画とカメラの扱い、`domain/cube-input/` の検査と `engine` の正当性検証が一致することの確かめ方 |
+| `src/app/` に残る画面部品の移行 | Benchmark Lab の画面部品を `src/app/benchmark-lab/` から `src/ui/benchmark-lab/` へ移す範囲。ページの枠と、ビューの切り替えの操作部の見た目を、`src/app/` の共通部から `src/ui/` の共通部へ移す範囲。`ui` は `workers` を import できないので、計測結果の型を画面部品へ渡す方法 |
 
 実験に固有の未確定事項は、[docs/experiments/README.md](docs/experiments/README.md#6-後続の-step-で確定する事項) に置く。

@@ -8,6 +8,8 @@ const TEST_FILE = "\\.test\\.tsx?$";
 const NON_TEST_FILE = "^(?!.*\\.test\\.tsx?$)";
 
 const DOMAIN = "^src/domain/";
+const DOMAIN_SHARED = "^src/domain/(?!cube-input/)";
+const CUBE_INPUT = "^src/domain/cube-input/";
 const SOLVERS_INDEX = "^src/solvers/index\\.ts$";
 const STEP = "^src/solvers/(step[^/]+)/";
 const STEP_ENTRY = "^src/solvers/step[^/]+/index\\.ts$";
@@ -19,6 +21,10 @@ const WORKERS_PUBLIC = "^src/workers/(protocol|client)\\.ts$";
 const RENDERER = "^src/renderer/";
 const VISION = "^src/vision/";
 const COMPUTE_AND_VISION = "^src/(domain|solvers|bench|workers|vision)/";
+const UI = "^src/ui/";
+const UI_SHARED = "^src/ui/(?!(benchmark-lab|solver-scanner)/)";
+const UI_BENCHMARK_LAB = "^src/ui/benchmark-lab/";
+const UI_SOLVER_SCANNER = "^src/ui/solver-scanner/";
 const APP = "^src/app/";
 const BENCHMARK_LAB = "^src/app/benchmark-lab/";
 const SOLVER_SCANNER = "^src/app/solver-scanner/";
@@ -86,23 +92,32 @@ const forbidLocation = (name, location) => [
  * @type {{ row: string, from: From, allowed: string[] }[]}
  */
 const MATRIX = [
-	{ row: "domain", from: { path: DOMAIN }, allowed: [DOMAIN] },
-	{ row: "step", from: { path: STEP }, allowed: [DOMAIN, OWN_STEP] },
+	{
+		row: "domain-shared",
+		from: { path: DOMAIN_SHARED },
+		allowed: [DOMAIN_SHARED],
+	},
+	{
+		row: "cube-input",
+		from: { path: CUBE_INPUT },
+		allowed: [DOMAIN_SHARED, CUBE_INPUT],
+	},
+	{ row: "step", from: { path: STEP }, allowed: [DOMAIN_SHARED, OWN_STEP] },
 	{
 		row: "solvers-index",
 		from: { path: FROM_SOLVERS_INDEX },
-		allowed: [DOMAIN, STEP_ENTRY, SOLVERS_INDEX],
+		allowed: [DOMAIN_SHARED, STEP_ENTRY, SOLVERS_INDEX],
 	},
 	{
 		row: "bench",
 		from: { path: BENCH },
-		allowed: [DOMAIN, SOLVERS_INDEX, STEP_ENTRY, BENCH],
+		allowed: [DOMAIN_SHARED, SOLVERS_INDEX, STEP_ENTRY, BENCH],
 	},
 	{
 		row: "workers-internal",
 		from: { path: WORKERS, pathNot: [FROM_WORKERS_PUBLIC] },
 		allowed: [
-			DOMAIN,
+			DOMAIN_SHARED,
 			SOLVERS_INDEX,
 			STEP_ENTRY,
 			BENCH,
@@ -113,25 +128,42 @@ const MATRIX = [
 		// bench は型のみ許可する。その制限は B-52 が担う。
 		row: "workers-public",
 		from: { path: FROM_WORKERS_PUBLIC },
-		allowed: [DOMAIN, BENCH, WORKERS_PUBLIC],
+		allowed: [DOMAIN_SHARED, BENCH, WORKERS_PUBLIC],
 	},
 	{
 		row: "renderer",
 		from: { path: RENDERER },
-		allowed: [DOMAIN, RENDERER, THREE],
+		allowed: [DOMAIN_SHARED, RENDERER, THREE],
 	},
-	{ row: "vision", from: { path: VISION }, allowed: [DOMAIN, VISION] },
+	{ row: "vision", from: { path: VISION }, allowed: [DOMAIN_SHARED, VISION] },
+	{
+		row: "ui-shared",
+		from: { path: UI_SHARED },
+		allowed: [DOMAIN_SHARED, UI_SHARED, REACT],
+	},
+	{
+		row: "ui-benchmark-lab",
+		from: { path: UI_BENCHMARK_LAB },
+		allowed: [DOMAIN_SHARED, UI_SHARED, UI_BENCHMARK_LAB, REACT],
+	},
+	{
+		row: "ui-solver-scanner",
+		from: { path: UI_SOLVER_SCANNER },
+		allowed: [DOMAIN_SHARED, CUBE_INPUT, UI_SHARED, UI_SOLVER_SCANNER, REACT],
+	},
 	{
 		row: "app-shared",
 		from: { path: APP, pathNot: [BENCHMARK_LAB, SOLVER_SCANNER] },
-		allowed: [DOMAIN, WORKERS_PUBLIC, APP, NPM_EXCEPT_THREE],
+		allowed: [DOMAIN_SHARED, WORKERS_PUBLIC, UI_SHARED, APP, NPM_EXCEPT_THREE],
 	},
 	{
 		row: "benchmark-lab",
 		from: { path: BENCHMARK_LAB },
 		allowed: [
-			DOMAIN,
+			DOMAIN_SHARED,
 			WORKERS_PUBLIC,
+			UI_SHARED,
+			UI_BENCHMARK_LAB,
 			"^src/app/(?!solver-scanner/)",
 			NPM_EXCEPT_THREE,
 		],
@@ -140,10 +172,13 @@ const MATRIX = [
 		row: "solver-scanner",
 		from: { path: SOLVER_SCANNER },
 		allowed: [
-			DOMAIN,
+			DOMAIN_SHARED,
+			CUBE_INPUT,
 			WORKERS_PUBLIC,
 			RENDERER,
 			VISION,
+			UI_SHARED,
+			UI_SOLVER_SCANNER,
 			"^src/app/(?!benchmark-lab/)",
 			NPM_EXCEPT_THREE,
 		],
@@ -155,13 +190,13 @@ const forbidden = [
 	...MATRIX.flatMap(({ row, from, allowed }) =>
 		allowOnly(`B-00-default-deny-${row}`, from, allowed),
 	),
-	// マトリクスのどのグループにも属さないモジュールと、app の外の JSX（ARCHITECTURE.md 2.2）。
+	// マトリクスのどのグループにも属さないモジュールと、app と ui の外の JSX（ARCHITECTURE.md 2.2）。
 	...forbidLocation("B-00-ungrouped-module", {
 		path: "^src/[^/]+/",
 		pathNot: MATRIX.map(({ from }) => /** @type {string} */ (from.path)),
 	}),
-	...forbidLocation("B-00-jsx-outside-app", {
-		path: "^src/(?!app/).*\\.[jt]sx$",
+	...forbidLocation("B-00-jsx-outside-app-and-ui", {
+		path: "^src/(?!(app|ui)/).*\\.[jt]sx$",
 	}),
 	// JS は型検査の対象にならず、DOM 非依存（ARCHITECTURE.md 3.2）を保証できない。
 	// checkJs で検査しても、`document.x = …` が宣言とみなされて素通りする。
@@ -200,6 +235,7 @@ const forbidden = [
 	),
 	...forbidLocation("B-03-no-module-in-src-root", { path: "^src/[^/]+$" }),
 
+	// 以下の規則で DOMAIN を許可していても、cube-input/ への依存は B-12 と B-13 が別に禁止する。
 	...allowOnly("B-10-domain-is-self-contained", { path: DOMAIN }, [DOMAIN]),
 
 	forbid(
@@ -216,6 +252,16 @@ const forbidden = [
 		"B-11-no-node-builtin",
 		{ path: COMPUTE_AND_VISION, pathNot: [TEST_FILE] },
 		{ dependencyTypes: ["core"] },
+	),
+	forbid(
+		"B-12-domain-shared-not-to-cube-input",
+		{ path: DOMAIN_SHARED },
+		{ path: CUBE_INPUT },
+	),
+	forbid(
+		"B-13-cube-input-only-from-solver-scanner",
+		{ pathNot: [CUBE_INPUT, UI_SOLVER_SCANNER, SOLVER_SCANNER] },
+		{ path: CUBE_INPUT },
 	),
 
 	forbid(
@@ -267,9 +313,9 @@ const forbidden = [
 		{ path: BENCH, dependencyTypesNot: ["type-only"] },
 	),
 	forbid(
-		"B-53-workers-not-to-ui",
+		"B-53-workers-not-to-ui-layer",
 		{ path: WORKERS },
-		{ path: "^src/(renderer|vision|app)/" },
+		{ path: "^src/(renderer|vision|ui|app)/" },
 	),
 
 	forbid(
@@ -287,7 +333,11 @@ const forbidden = [
 		VISION,
 	]),
 
-	forbid("B-70-react-only-in-app", { pathNot: [APP] }, { path: REACT }),
+	forbid(
+		"B-70-react-only-in-ui-and-app",
+		{ pathNot: [UI, APP] },
+		{ path: REACT },
+	),
 	forbid(
 		"B-71-app-not-to-compute",
 		{ path: APP },
@@ -316,6 +366,22 @@ const forbidden = [
 			path: "^src/app/(benchmark-lab|solver-scanner)/",
 			pathNot: ["^src/app/$1/"],
 		},
+	),
+	...allowOnly("B-75-ui-imports-domain-and-react-only", { path: UI }, [
+		DOMAIN,
+		UI,
+		REACT,
+	]),
+	forbid("B-76-ui-only-from-ui-and-app", { pathNot: [UI, APP] }, { path: UI }),
+	forbid(
+		"B-77-ui-benchmark-lab-only-from-same-view",
+		{ pathNot: [UI_BENCHMARK_LAB, BENCHMARK_LAB] },
+		{ path: UI_BENCHMARK_LAB },
+	),
+	forbid(
+		"B-77-ui-solver-scanner-only-from-same-view",
+		{ pathNot: [UI_SOLVER_SCANNER, SOLVER_SCANNER] },
+		{ path: UI_SOLVER_SCANNER },
 	),
 
 	forbid(
