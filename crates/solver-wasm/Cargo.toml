@@ -12,3 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wasm-bindgen = "0.2.131"
+
+# -O は wasm-pack の既定と同じ。-g で関数の名前を残し、公式の計測と同じバイナリをプロファイルできるようにする。
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O", "-g"]

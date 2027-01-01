@@ -1,6 +1,11 @@
 //! FFI 境界。`wasm-bindgen` に依存するのはこのファイルだけとし、ロジックは持たない。
 
 mod connectivity;
+pub mod engine;
+pub mod moves;
+pub mod step5;
+#[cfg(test)]
+mod vectors;
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
