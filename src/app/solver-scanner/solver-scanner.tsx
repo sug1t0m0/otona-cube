@@ -1,15 +1,37 @@
-// 3D Solver & Scanner ビュー（Phase 2）。いまは切り替え先の枠だけを置く。
+// 3D Solver & Scanner ビュー（Phase 2）。手動入力の状態と判定を、画面部品に結ぶ。
 
-export function SolverScanner() {
+import { useReducer } from "react";
+import { confirmInput, inspectInput } from "../../domain/cube-input/inspect.ts";
+import { SolverScannerScreen } from "../../ui/solver-scanner/screen.tsx";
+import type { SolverScannerState } from "./state.ts";
+import { choicesOf, INITIAL_STATE, reduce } from "./state.ts";
+
+type SolverScannerProps = {
+	readonly initialState?: SolverScannerState;
+};
+
+export function SolverScanner({
+	initialState = INITIAL_STATE,
+}: SolverScannerProps) {
+	const [state, dispatch] = useReducer(reduce, initialState);
+	const { input, history, selected, narrowingEnabled } = state;
 	return (
-		<section aria-labelledby="solver-scanner-title">
-			<h2 id="solver-scanner-title" className="font-bold text-xl">
-				3D Solver & Scanner
-			</h2>
-			<p className="mt-3 text-slate-600">
-				Phase 2 で実装する。カメラで読み取ったキューブを解き、手順を 3D
-				で案内する。
-			</p>
-		</section>
+		<SolverScannerScreen
+			input={input}
+			selected={selected}
+			narrowingEnabled={narrowingEnabled}
+			choices={choicesOf(state)}
+			canUndo={history.length > 0}
+			inspection={inspectInput(input)}
+			facelets={confirmInput(input)}
+			onSelect={(cell) => dispatch({ kind: "cell-selected", cell })}
+			onSetColor={(color) => dispatch({ kind: "color-set", color })}
+			onClearColor={() => dispatch({ kind: "color-cleared" })}
+			onUndo={() => dispatch({ kind: "undone" })}
+			onReset={() => dispatch({ kind: "reset" })}
+			onNarrowingChange={(enabled) =>
+				dispatch({ kind: "narrowing-changed", enabled })
+			}
+		/>
 	);
 }

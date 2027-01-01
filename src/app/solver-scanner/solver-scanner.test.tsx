@@ -1,0 +1,309 @@
+import type { ReactElement, ReactNode } from "react";
+import { Children, cloneElement, isValidElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { EDITABLE_CELLS } from "../../domain/cube-input/model.ts";
+import { isFaceletString } from "../../domain/facelet.ts";
+import { FACE_NAMES } from "../../domain/move.ts";
+import { ROTATION_VECTORS } from "../../domain/vectors.ts";
+import { App } from "../app.tsx";
+import type { ViewId } from "../views.ts";
+import { VIEWS } from "../views.ts";
+import { SolverScanner } from "./solver-scanner.tsx";
+import type { SolverScannerAction, SolverScannerState } from "./state.ts";
+import { INITIAL_STATE, reduce } from "./state.ts";
+
+type Props = Readonly<Record<string, unknown>> & {
+	readonly children?: ReactNode;
+};
+
+/** 部品は関数だけで書くので、class の部品でないことだけを確かめる。 */
+const isFunctionComponent = (
+	type: unknown,
+): type is (props: Props) => ReactNode => {
+	if (typeof type !== "function") {
+		return false;
+	}
+	const prototype: unknown = type.prototype;
+	return !(
+		typeof prototype === "object" &&
+		prototype !== null &&
+		"isReactComponent" in prototype
+	);
+};
+
+/** 部品をすべて呼び出し、HTML の要素だけの木にする。部品の状態は、呼び出した側の部品が持つ。 */
+const expand = (node: ReactNode): ReactNode =>
+	Children.map(node, (child) => {
+		if (!isValidElement<Props>(child)) {
+			return child;
+		}
+		const { type, props } = child;
+		if (isFunctionComponent(type)) {
+			return expand(type(props));
+		}
+		return props.children === undefined
+			? child
+			: cloneElement(child, {}, expand(props.children));
+	});
+
+const textOf = (html: string): string =>
+	html.replace(/<[^>]*>/g, "").replaceAll("&amp;", "&");
+const textIn = (node: ReactNode): string => textOf(renderToStaticMarkup(node));
+
+type Control = { readonly name: unknown; readonly press: unknown };
+
+/** 押せるボタンと、ラベルの付いた入力欄。 */
+const controlsIn = (node: ReactNode): readonly Control[] =>
+	Children.toArray(node).flatMap((child) => {
+		if (!isValidElement<Props>(child)) {
+			return [];
+		}
+		const { type, props } = child;
+		if (type === "button") {
+			const name = props["aria-label"] ?? textIn(props.children);
+			return props.disabled === true ? [] : [{ name, press: props.onClick }];
+		}
+		if (type === "input") {
+			return [{ name: null, press: props.onChange }];
+		}
+		const inner = controlsIn(props.children);
+		return type === "label"
+			? inner.map(({ press }) => ({ name: textIn(props.children), press }))
+			: inner;
+	});
+
+const press = (tree: ReactNode, name: string): void => {
+	const found = controlsIn(tree).filter((control) => control.name === name);
+	const handler = found[0]?.press;
+	if (found.length !== 1 || typeof handler !== "function") {
+		throw new Error(`押せるものが 1 つではない: ${name}（${found.length}）`);
+	}
+	handler();
+};
+
+/**
+ * 画面を描画し、names を順に押した後の HTML を返す。
+ * 描画の途中で状態を更新すると、React はその場で描画し直す。これを使い、DOM なしで操作を確かめる。
+ */
+const htmlAfter = (screen: ReactElement, names: readonly string[]): string => {
+	const pending = [...names];
+	function Operated() {
+		const tree = expand(screen);
+		const name = pending.shift();
+		if (name !== undefined) {
+			press(tree, name);
+		}
+		return tree;
+	}
+	const html = renderToStaticMarkup(<Operated />);
+	expect(pending).toStrictEqual([]);
+	return html;
+};
+
+const stateAfter = (
+	actions: readonly SolverScannerAction[],
+): SolverScannerState => actions.reduce(reduce, INITIAL_STATE);
+
+/** 文字列のとおりに全マスを入力した状態。矛盾も入れられるよう、絞り込みを解除して入れる。 */
+const stateOf = (facelets: string): SolverScannerState =>
+	stateAfter([
+		{ kind: "narrowing-changed", enabled: false },
+		...EDITABLE_CELLS.flatMap((cell) =>
+			FACE_NAMES.filter((name) => name === facelets.charAt(cell)).flatMap(
+				(color): readonly SolverScannerAction[] => [
+					{ kind: "cell-selected", cell },
+					{ kind: "color-set", color },
+				],
+			),
+		),
+		{ kind: "narrowing-changed", enabled: true },
+	]);
+
+const TOGGLE = "矛盾する色を選べないようにする（絞り込み）";
+const UNDO = "取り消し（Undo）";
+const RESET = "初期状態に戻す";
+const CLEAR = "未選択に戻す";
+
+/** 押せない色の名前。 */
+const blockedColors = (html: string): string =>
+	[...html.matchAll(/<button[^>]*disabled=""[^>]*>([白赤緑黄橙青])<\/button>/g)]
+		.map(([, name]) => name)
+		.join("");
+const isDisabled = (html: string, name: string): boolean =>
+	new RegExp(`<button[^>]*disabled=""[^>]*>${name}</button>`).test(html);
+const outputOf = (html: string): string | undefined =>
+	/<output[^>]*>(.*?)<\/output>/.exec(html)?.[1];
+
+describe("SolverScanner", () => {
+	it("画面部品をそのまま返し、最初は、何も選んでいない未選択の入力を渡す", () => {
+		const html = renderToStaticMarkup(<SolverScanner />);
+		expect(html).toMatch(
+			/^<section aria-labelledby="solver-scanner-title">.*<\/section>$/,
+		);
+		expect(html.match(/aria-label="\w\d 未選択"/g)).toHaveLength(24);
+		expect(html).toContain("図のマスを選ぶと、色を入れられる。");
+		expect(html).toMatch(/<input[^>]*checked/);
+		expect(isDisabled(html, UNDO)).toBe(true);
+		expect(html.match(/未確定/g)).toHaveLength(5);
+		expect(outputOf(html)).toBeUndefined();
+	});
+
+	it("マスを選んで色を入れ、未選択に戻し、それぞれを取り消せる", () => {
+		const shownAfter = (names: readonly string[]): string | undefined =>
+			/選択中のマス: ([^<]*)/.exec(htmlAfter(<SolverScanner />, names))?.[1];
+		const paint = ["F3 未選択", "赤"];
+		expect(shownAfter(["F3 未選択"])).toBe("F3（未選択）");
+		expect(shownAfter(paint)).toBe("F3（赤）");
+		expect(shownAfter([...paint, CLEAR])).toBe("F3（未選択）");
+		expect(shownAfter([...paint, CLEAR, UNDO])).toBe("F3（赤）");
+		expect(shownAfter([...paint, CLEAR, UNDO, UNDO])).toBe("F3（未選択）");
+	});
+
+	it("取り消せる操作があるときだけ、取り消しを押せる", () => {
+		const canUndoAfter = (names: readonly string[]): boolean =>
+			!isDisabled(htmlAfter(<SolverScanner />, names), UNDO);
+		expect(canUndoAfter(["F3 未選択"])).toBe(false);
+		expect(canUndoAfter(["F3 未選択", "赤"])).toBe(true);
+		expect(canUndoAfter(["F3 未選択", "赤", UNDO])).toBe(false);
+		// 入力が変わらない操作は、履歴に積まない。
+		expect(canUndoAfter(["F3 未選択", "赤", "赤", UNDO])).toBe(false);
+		expect(canUndoAfter([RESET])).toBe(false);
+	});
+
+	it("初期状態に戻し、それを取り消せる", () => {
+		const paint = ["U9 未選択", "白", "R1 未選択", "赤"];
+		const reset = htmlAfter(<SolverScanner />, [...paint, RESET]);
+		expect(reset).toContain('aria-label="U9 未選択"');
+		expect(reset).toContain('aria-label="R1 未選択"');
+		const undone = htmlAfter(<SolverScanner />, [...paint, RESET, UNDO]);
+		expect(undone).toContain('aria-label="U9 白"');
+		expect(undone).toContain('aria-label="R1 赤"');
+	});
+
+	it("絞り込みの結果を画面に渡し、解除と有効を切り替えられる", () => {
+		const names = ["U9 未選択", "白", "R1 未選択"];
+		const narrowed = htmlAfter(<SolverScanner />, names);
+		expect(blockedColors(narrowed)).toBe("白黄");
+		expect(narrowed).toContain("選べない色の理由");
+		const released = htmlAfter(<SolverScanner />, [...names, TOGGLE]);
+		expect(blockedColors(released)).toBe("");
+		expect(released).not.toContain("選べない色の理由");
+		expect(released).not.toMatch(/<input[^>]*checked/);
+		const again = htmlAfter(<SolverScanner />, [...names, TOGGLE, TOGGLE]);
+		expect(blockedColors(again)).toBe("白黄");
+	});
+
+	it("入力の途中でも検査の結果を出し、6 色とも選べないマスから直せる", () => {
+		const names = [
+			TOGGLE,
+			"U9 未選択",
+			"白",
+			"R1 未選択",
+			"黄",
+			TOGGLE,
+			"F3 未選択",
+		];
+		const stuck = htmlAfter(<SolverScanner />, names);
+		expect(stuck).toContain("矛盾あり");
+		expect(blockedColors(stuck)).toBe("白赤緑黄橙青");
+		// R1 は、検査の結果のボタンから選ぶ。
+		const fixed = htmlAfter(<SolverScanner />, [
+			...names,
+			"R1",
+			CLEAR,
+			"F3 未選択",
+		]);
+		expect(fixed).not.toContain("矛盾あり");
+		expect(blockedColors(fixed)).toBe("白黄");
+	});
+
+	it.each(ROTATION_VECTORS)(
+		"正しい状態を入力し終えると、同じ文字列を出力する: $scramble",
+		({ facelets }) => {
+			const html = renderToStaticMarkup(
+				<SolverScanner initialState={stateOf(facelets)} />,
+			);
+			expect(outputOf(html)).toBe(facelets);
+			expect(isFaceletString(outputOf(html) ?? "")).toBe(true);
+			expect(html.match(/問題なし/g)).toHaveLength(5);
+		},
+	);
+
+	it("48 マスが埋まっていても、矛盾があれば出力しない", () => {
+		// 完成状態から、UR のエッジ（U6 と R2）だけを裏返す。
+		const flipped = "UUUUURUUURURRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB";
+		const html = renderToStaticMarkup(
+			<SolverScanner initialState={stateOf(flipped)} />,
+		);
+		expect(outputOf(html)).toBeUndefined();
+		expect(html).toContain("エッジの向きの合計が合わない。");
+		expect(html).toContain("矛盾があるので、確定できない。");
+	});
+});
+
+describe("ビューの切り替え", () => {
+	const viewButton = (id: ViewId): string =>
+		VIEWS.filter((view) => view.id === id)
+			.map(({ label, phase }) => `${label}${phase}`)
+			.join("");
+	const TO_LAB = viewButton("benchmark-lab");
+	const TO_SOLVER = viewButton("solver-scanner");
+
+	/** 表示しているビューの、見出しの id。 */
+	const shownViews = (html: string): readonly (string | undefined)[] =>
+		[...html.matchAll(/<div><section aria-labelledby="(.*?)"/g)].map(
+			([, id]) => id,
+		);
+	const hiddenViews = (html: string): readonly (string | undefined)[] =>
+		[...html.matchAll(/<div hidden=""><section aria-labelledby="(.*?)"/g)].map(
+			([, id]) => id,
+		);
+
+	it("別のビューへ切り替えて戻っても、入力、選択、履歴、絞り込み、表示する側が残る", () => {
+		const names = [TO_SOLVER, "F3 未選択", "赤", "裏側", "D7 未選択", TOGGLE];
+		const before = htmlAfter(<App />, names);
+		const away = htmlAfter(<App />, [...names, TO_LAB]);
+		const back = htmlAfter(<App />, [...names, TO_LAB, TO_SOLVER]);
+		expect(shownViews(away)).toStrictEqual(["benchmark-lab-title"]);
+		expect(hiddenViews(away)).toStrictEqual(["solver-scanner-title"]);
+		expect(shownViews(back)).toStrictEqual(["solver-scanner-title"]);
+		expect(back).toBe(before);
+		expect(back).toContain("選択中のマス: D7（未選択）");
+		expect(htmlAfter(<App />, [...names, TO_LAB, TO_SOLVER, "表側"])).toContain(
+			'aria-label="F3 赤"',
+		);
+	});
+
+	it("切り替えても、どちらのビューも同じ位置に描いたままにするので、両方の状態が残る", () => {
+		/** 部品を置いた位置。位置、部品、key が同じなら、React は部品の状態を保つ。 */
+		const placesIn = (node: ReactNode, path = ""): readonly string[] =>
+			Children.toArray(node).flatMap((child) => {
+				if (!isValidElement<Props>(child)) {
+					return [];
+				}
+				const { type, props, key } = child;
+				return isFunctionComponent(type)
+					? [`${path}/${key}:${type.name}`]
+					: placesIn(props.children, `${path}/${key}:${type}`);
+			});
+		const places: (readonly string[])[] = [];
+		const pending = [TO_SOLVER, TO_LAB];
+		function Switched() {
+			const tree = App();
+			places.push(placesIn(tree));
+			const name = pending.shift();
+			if (name !== undefined) {
+				press(tree, name);
+			}
+			return tree;
+		}
+		renderToStaticMarkup(<Switched />);
+		const [first] = places;
+		expect(first?.map((place) => place.split(":").at(-1))).toStrictEqual([
+			"BenchmarkLab",
+			"SolverScanner",
+		]);
+		expect(places).toStrictEqual([first, first, first]);
+	});
+});
