@@ -17,5 +17,6 @@ export default defineConfig({
 	build: { sourcemap: true },
 	test: {
 		include: ["*.test.ts", "src/**/*.test.{ts,tsx}"],
+		setupFiles: ["./vitest.setup.ts"],
 	},
 });
