@@ -191,6 +191,7 @@ const importing = (from: string, targets: string[], syntax: Syntax) =>
 
 // 依存マトリクス（ARCHITECTURE.md 3.3）の列。import される側の代表を 1 つずつ置く。
 const DOMAIN = "src/domain/to.ts";
+const CUBE_INPUT = "src/domain/cube-input/to.ts";
 const SOLVERS_INDEX = "src/solvers/index.ts";
 const STEP1_ENTRY = "src/solvers/step1-facelet/index.ts";
 const STEP1_INTERNAL = "src/solvers/step1-facelet/to.ts";
@@ -206,12 +207,16 @@ const WORKER_HELPER = "src/workers/to.ts";
 const WORKER_ENTRY = "src/workers/to.worker.ts";
 const RENDERER = "src/renderer/to.ts";
 const VISION = "src/vision/to.ts";
+const UI_SHARED = "src/ui/to.ts";
+const UI_BENCHMARK_LAB = "src/ui/benchmark-lab/to.ts";
+const UI_SOLVER_SCANNER = "src/ui/solver-scanner/to.ts";
 const APP_SHARED = "src/app/to.ts";
 const BENCHMARK_LAB = "src/app/benchmark-lab/to.ts";
 const SOLVER_SCANNER = "src/app/solver-scanner/to.ts";
 
 const MODULES = [
 	DOMAIN,
+	CUBE_INPUT,
 	SOLVERS_INDEX,
 	STEP1_ENTRY,
 	STEP1_INTERNAL,
@@ -226,6 +231,9 @@ const MODULES = [
 	WORKER_ENTRY,
 	RENDERER,
 	VISION,
+	UI_SHARED,
+	UI_BENCHMARK_LAB,
+	UI_SOLVER_SCANNER,
 	APP_SHARED,
 	BENCHMARK_LAB,
 	SOLVER_SCANNER,
@@ -242,6 +250,16 @@ const TARGETS = [
 const STEP_ENTRIES = [STEP1_ENTRY, STEP5_ENTRY, NEW_STEP_ENTRY];
 
 /**
+ * import できる側を限る規則を持つ列と、その ID。
+ * 行の規則（`rowId`）はこれらの列を許可することがあるので、代わりにこの ID の違反を確かめる。
+ */
+const RESTRICTED_TARGETS: Readonly<Record<string, string>> = {
+	[CUBE_INPUT]: "B-13",
+	[UI_BENCHMARK_LAB]: "B-77",
+	[UI_SOLVER_SCANNER]: "B-77",
+};
+
+/**
  * マトリクスの行。`allowed` 以外の列はすべて B-00 の違反になる。
  * `rowId` は、その行と同じ内容を定める規則の ID である。
  * `exceptions` は、グループとしては許可されるが、別の規則で制限される列とその ID である。
@@ -255,6 +273,11 @@ interface Row {
 
 const ROWS: Row[] = [
 	{ from: "src/domain/from.ts", allowed: [DOMAIN], rowId: "B-10" },
+	{
+		from: "src/domain/cube-input/from.ts",
+		allowed: [DOMAIN, CUBE_INPUT],
+		rowId: "B-10",
+	},
 	{
 		from: "src/solvers/step1-facelet/from.ts",
 		allowed: [DOMAIN, STEP1_ENTRY, STEP1_INTERNAL],
@@ -309,11 +332,34 @@ const ROWS: Row[] = [
 		rowId: "B-61",
 	},
 	{
+		from: "src/ui/from.ts",
+		allowed: [DOMAIN, UI_SHARED, "react", "react-dom"],
+		rowId: "B-75",
+	},
+	{
+		from: "src/ui/benchmark-lab/from.ts",
+		allowed: [DOMAIN, UI_SHARED, UI_BENCHMARK_LAB, "react", "react-dom"],
+		rowId: "B-75",
+	},
+	{
+		from: "src/ui/solver-scanner/from.ts",
+		allowed: [
+			DOMAIN,
+			CUBE_INPUT,
+			UI_SHARED,
+			UI_SOLVER_SCANNER,
+			"react",
+			"react-dom",
+		],
+		rowId: "B-75",
+	},
+	{
 		from: "src/app/from.ts",
 		allowed: [
 			DOMAIN,
 			PROTOCOL,
 			CLIENT,
+			UI_SHARED,
 			APP_SHARED,
 			BENCHMARK_LAB,
 			SOLVER_SCANNER,
@@ -327,6 +373,8 @@ const ROWS: Row[] = [
 			DOMAIN,
 			PROTOCOL,
 			CLIENT,
+			UI_SHARED,
+			UI_BENCHMARK_LAB,
 			APP_SHARED,
 			BENCHMARK_LAB,
 			"react",
@@ -337,10 +385,13 @@ const ROWS: Row[] = [
 		from: "src/app/solver-scanner/from.ts",
 		allowed: [
 			DOMAIN,
+			CUBE_INPUT,
 			PROTOCOL,
 			CLIENT,
 			RENDERER,
 			VISION,
+			UI_SHARED,
+			UI_SOLVER_SCANNER,
 			APP_SHARED,
 			SOLVER_SCANNER,
 			"react",
@@ -409,6 +460,12 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-11", "src/bench/a.ts", "fs"],
 			["B-11", "src/workers/a.ts", "react"],
 			["B-11", "src/vision/a.ts", "three"],
+			["B-12", "src/domain/i.ts", CUBE_INPUT],
+			["B-13", "src/solvers/step1-facelet/e.ts", CUBE_INPUT],
+			["B-13", "src/bench/g.ts", CUBE_INPUT],
+			["B-13", "src/workers/f.ts", CUBE_INPUT],
+			["B-13", "src/ui/a.ts", CUBE_INPUT],
+			["B-13", "src/app/benchmark-lab/d.ts", CUBE_INPUT],
 			["B-20", "src/solvers/step1-facelet/b.ts", NEW_STEP_ENTRY],
 			["B-20", "src/solvers/step99-not-planned/a.ts", STEP1_INTERNAL],
 			["B-21", "src/solvers/step1-facelet/c.ts", SOLVERS_INDEX],
@@ -425,6 +482,7 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-52", PROTOCOL, STEP1_ENTRY],
 			["B-52", PROTOCOL, BENCH],
 			["B-53", "src/workers/c.ts", RENDERER],
+			["B-53", "src/workers/g.ts", UI_SHARED],
 			["B-60", "src/app/solver-scanner/a.ts", "three"],
 			["B-60", "src/renderer/a.ts", VISION],
 			["B-61", "src/vision/b.ts", RENDERER],
@@ -439,6 +497,16 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-73", "src/app/benchmark-lab/b.ts", VISION],
 			["B-74", "src/app/benchmark-lab/c.ts", SOLVER_SCANNER],
 			["B-74", "src/app/solver-scanner/b.ts", BENCHMARK_LAB],
+			["B-75", "src/ui/b.ts", CLIENT],
+			["B-75", "src/ui/benchmark-lab/a.ts", APP_SHARED],
+			["B-75", "src/ui/solver-scanner/a.ts", "three"],
+			["B-76", "src/domain/j.ts", UI_SHARED],
+			["B-76", "src/renderer/e.ts", UI_SHARED],
+			["B-77", "src/ui/c.ts", UI_BENCHMARK_LAB],
+			["B-77", "src/ui/benchmark-lab/b.ts", UI_SOLVER_SCANNER],
+			["B-77", "src/app/k.ts", UI_SOLVER_SCANNER],
+			["B-77", "src/app/benchmark-lab/e.ts", UI_SOLVER_SCANNER],
+			["B-77", "src/app/solver-scanner/c.ts", UI_BENCHMARK_LAB],
 			["B-80", "src/domain/f.ts", "src/domain/helper.test.ts"],
 			["B-80", "src/domain/g.ts", "vitest"],
 		] as const
@@ -537,6 +605,10 @@ const VALID_PROJECT: Files = {
 	"src/workers/client.test.ts": 'import "vitest";\nimport "./client.ts";\n',
 	"src/solvers/index.test.ts": 'import "vitest";\nimport "./index.ts";\n',
 	"src/app/to.test.tsx": 'import "vitest";\nimport "react";\n',
+	// JSX は app と ui に置ける。
+	"src/app/view.tsx": 'import "react";\nimport "./to.ts";\n',
+	"src/ui/view.tsx": 'import "react";\nimport "./to.ts";\n',
+	"src/ui/view.test.tsx": 'import "vitest";\nimport "./view.tsx";\n',
 };
 
 const matrixReports: Record<string, Report> = {};
@@ -590,7 +662,7 @@ describe("終了コード", () => {
 
 describe("規則一覧（ARCHITECTURE.md 3.4）", () => {
 	it("すべての ID が設定にあり、違反例で検証されている", () => {
-		expect(documentedIds).toHaveLength(23);
+		expect(documentedIds).toHaveLength(28);
 		expect(ruleIds(valid.ruleNames).sort()).toEqual(documentedIds);
 		expect(ruleIds(EXAMPLES.map(({ id }) => id)).sort()).toEqual(documentedIds);
 	});
@@ -615,9 +687,9 @@ describe("規則一覧（ARCHITECTURE.md 3.4）", () => {
 				"B-00-ungrouped-module-importing: src/unknown/a.ts → src/domain/to.ts",
 				"B-00-ungrouped-module-imported: src/bench/e.ts → src/unknown/to.ts",
 				"B-00-ungrouped-module-orphan: src/unknown/orphan.ts → src/unknown/orphan.ts",
-				"B-00-jsx-outside-app-importing: src/bench/view.tsx → src/domain/to.ts",
-				"B-00-jsx-outside-app-imported: src/bench/f.ts → src/bench/to.tsx",
-				"B-00-jsx-outside-app-orphan: src/bench/orphan.tsx → src/bench/orphan.tsx",
+				"B-00-jsx-outside-app-and-ui-importing: src/bench/view.tsx → src/domain/to.ts",
+				"B-00-jsx-outside-app-and-ui-imported: src/bench/f.ts → src/bench/to.tsx",
+				"B-00-jsx-outside-app-and-ui-orphan: src/bench/orphan.tsx → src/bench/orphan.tsx",
 				"B-00-javascript-in-src-importing: src/workers/script.worker.js → src/domain/to.ts",
 				"B-00-javascript-in-src-imported: src/workers/e.ts → src/workers/to.js",
 				"B-00-javascript-in-src-orphan: src/workers/orphan.worker.js → src/workers/orphan.worker.js",
@@ -644,8 +716,9 @@ describe.each(MATRICES)(
 				} else if (exception) {
 					expect(ids, to).toEqual([exception]);
 				} else {
+					const ruleId = RESTRICTED_TARGETS[to] ?? rowId;
 					expect(ids, to).toEqual(
-						expect.arrayContaining(rowId ? ["B-00", rowId] : ["B-00"]),
+						expect.arrayContaining(ruleId ? ["B-00", ruleId] : ["B-00"]),
 					);
 				}
 			}
