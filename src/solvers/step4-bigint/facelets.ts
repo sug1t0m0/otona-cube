@@ -1,4 +1,5 @@
-// フェイスレット文字列への変換（ARCHITECTURE.md 4.4）。連続回転の最後に 1 回だけ使う。
+// フェイスレット文字列との相互の変換（ARCHITECTURE.md 4.4）。
+// 文字列への変換は連続回転の最後に 1 回だけ、文字列からの変換は解法の最初に 1 回だけ使う。
 
 import type { FaceletString } from "../../domain/facelet.ts";
 import { toFaceletString } from "../../domain/facelet.ts";
@@ -6,7 +7,7 @@ import type { FaceName } from "../../domain/move.ts";
 import { FACE_NAMES } from "../../domain/move.ts";
 import { at } from "./at.ts";
 import type { State } from "./state.ts";
-import { SLOT_SHIFTS } from "./state.ts";
+import { pack, SLOT_SHIFTS } from "./state.ts";
 
 const NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 type FaceletName = `${FaceName}${(typeof NUMBERS)[number]}`;
@@ -95,4 +96,59 @@ export const formatState = ({ corners, edges }: State): FaceletString => {
 	return toFaceletString(
 		FACELET_NAMES.map((name) => colors.get(name)).join(""),
 	);
+};
+
+/** 位置に見える色の並びから、そこにあるパーツを引く表。stickersOf と同じ規則で、全パーツの全向きを並べる。 */
+const cubiesByColors = (places: readonly Place[]): ReadonlyMap<string, Cubie> =>
+	new Map(
+		places.flatMap((home, number) =>
+			home.map((_, orientation) => {
+				const colors = home.map((_, n) =>
+					at(home, (n - orientation + home.length) % home.length).charAt(0),
+				);
+				return [colors.join(""), { number, orientation }] as const;
+			}),
+		),
+	);
+
+const CORNERS_BY_COLORS = cubiesByColors(CORNER_PLACES);
+const EDGES_BY_COLORS = cubiesByColors(EDGE_PLACES);
+
+/** 位置の順に、パーツを読み取る。どのパーツにも当たらない位置があれば null を返す。 */
+const readCubies = (
+	places: readonly Place[],
+	cubies: ReadonlyMap<string, Cubie>,
+	colorOf: (facelet: FaceletName) => string,
+): readonly Cubie[] | null => {
+	const read = places.map((place) =>
+		cubies.get(place.map((facelet) => colorOf(facelet)).join("")),
+	);
+	return read.every((cubie) => cubie !== undefined) ? read : null;
+};
+
+/**
+ * formatState の逆。センターがその面の文字でないか、パーツとして読めない位置があれば null を返す。
+ * それ以外の正当性条件（パーツの重複、向きの総和、置換の偶奇）は見ない。
+ */
+export const parseFacelets = (facelets: FaceletString): State | null => {
+	const colorOf = (facelet: FaceletName): string =>
+		facelets.charAt(FACELET_NAMES.indexOf(facelet));
+	if (CENTERS.some(([facelet, color]) => colorOf(facelet) !== color)) {
+		return null;
+	}
+	const corners = readCubies(CORNER_PLACES, CORNERS_BY_COLORS, colorOf);
+	const edges = readCubies(EDGE_PLACES, EDGES_BY_COLORS, colorOf);
+	if (corners === null || edges === null) {
+		return null;
+	}
+	return {
+		corners: pack(
+			corners.map(({ number, orientation }) =>
+				BigInt(orientation * 8 + number),
+			),
+		),
+		edges: pack(
+			edges.map(({ number, orientation }) => BigInt(orientation * 16 + number)),
+		),
+	};
 };

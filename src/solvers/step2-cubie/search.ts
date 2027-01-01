@@ -8,12 +8,12 @@ import type { State } from "./state.ts";
 import { isSolved, SOLVED_STATE } from "./state.ts";
 
 /** 直前の手がないことを表す。どの面の番号とも、対面の判定の値とも等しくならない。 */
-const NO_FACE = -1;
+export const NO_FACE = -1;
 
-/** 1 回の探索の作業領域。solveIddfs の外には出さない。 */
-type Progress = { visitedNodes: number; readonly path: number[] };
+/** 1 回の探索の作業領域。探索を始める solveIddfs と solve の外には出さない。 */
+export type Progress = { visitedNodes: number; readonly path: number[] };
 
-const search = (
+export const search = (
 	progress: Progress,
 	state: State,
 	remaining: number,
