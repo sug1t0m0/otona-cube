@@ -21,8 +21,8 @@ export type SolverScannerScreenProps = PaletteProps & {
 	/** 確定したフェイスレット文字列。入力が終わっていないか、矛盾があれば null。 */
 	readonly facelets: FaceletString | null;
 	readonly onSelect: (cell: EditableCell) => void;
-	/** 解法の状態と操作。app が結線するまでは省略でき、省略すると解法の欄を出さない。 */
-	readonly solve?: SolveProps;
+	/** 解法の状態と操作。 */
+	readonly solve: SolveProps;
 	readonly initialDisplay?: Display;
 };
 
@@ -45,7 +45,7 @@ export function SolverScannerScreen({
 				3D Solver & Scanner
 			</h2>
 			<p className="mt-2 text-slate-600 text-sm">
-				キューブの色を手で入力し、正しい状態かどうかを検査する。図のマスを選び、色を入れる。各面の中央の色は変えられない。
+				キューブの色を手で入力し、正しい状態かどうかを検査して、完成までの手順を求める。図のマスを選び、色を入れる。各面の中央の色は変えられない。
 			</p>
 			<div className="mt-4 grid gap-8 md:grid-cols-2">
 				<CubeViews
@@ -57,7 +57,7 @@ export function SolverScannerScreen({
 					onSelect={onSelect}
 				/>
 				<div className="grid min-w-0 content-start gap-8">
-					<Palette {...palette} locked={solve?.run.kind === "running"} />
+					<Palette {...palette} locked={solve.run.kind === "running"} />
 					<InspectionResult
 						inspection={inspection}
 						facelets={facelets}
@@ -69,9 +69,7 @@ export function SolverScannerScreen({
 					/>
 				</div>
 			</div>
-			{solve !== undefined && (
-				<SolvePanel {...solve} confirmed={facelets !== null} />
-			)}
+			<SolvePanel {...solve} confirmed={facelets !== null} />
 		</section>
 	);
 }

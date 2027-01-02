@@ -91,6 +91,17 @@ const ALL_BLOCKED: readonly ColorChoice[] = FACE_NAMES.map((color) => ({
 	reasons: [UNKNOWN_PIECE],
 }));
 
+/** 何も指定しなければ、一覧を取得する前の解法の欄にする。 */
+const solveOf = (change: Partial<SolveProps> = {}): SolveProps => ({
+	selection: { kind: "loading" },
+	run: { kind: "idle" },
+	onChooseSolver: () => {},
+	onChooseMaxDepth: () => {},
+	onRun: () => {},
+	onAbort: () => {},
+	...change,
+});
+
 const propsOf = (
 	change: Partial<SolverScannerScreenProps> = {},
 ): SolverScannerScreenProps => ({
@@ -107,6 +118,7 @@ const propsOf = (
 	onUndo: () => {},
 	onReset: () => {},
 	onNarrowingChange: () => {},
+	solve: solveOf(),
 	...change,
 });
 
@@ -657,13 +669,16 @@ describe("6 色すべてを選べないとき", () => {
 		).toHaveLength(7);
 	});
 
-	it("色のほかは、どの操作も押せなくならない", () => {
+	it("色と、解法の実行と中止のほかは、どの操作も押せなくならない", () => {
 		const disabled = [
 			...htmlOf(stuck).matchAll(
 				/<(button|input)[^>]*disabled=""[^>]*>([^<]*)/g,
 			),
 		].map(([, , name]) => name);
-		expect(disabled).toStrictEqual(["白", "赤", "緑", "黄", "橙", "青"]);
+		expect(disabled).toStrictEqual([
+			...["白", "赤", "緑", "黄", "橙", "青"],
+			...["実行", "中止"],
+		]);
 	});
 
 	it("図のどのマスも選び直せる", () => {
@@ -871,22 +886,18 @@ describe("解法", () => {
 	const IDLE: SolveRun = { kind: "idle" };
 	const RUNNING: SolveRun = { kind: "running" };
 
-	const solveOf = (change: Partial<SolveProps> = {}): SolveProps => ({
-		selection: READY,
-		run: IDLE,
-		onChooseSolver: () => {},
-		onChooseMaxDepth: () => {},
-		onRun: () => {},
-		onAbort: () => {},
-		...change,
-	});
-	/** 初期状態が確定した画面の入力。 */
+	/** 初期状態が確定し、一覧も取得した画面の入力。 */
 	const confirmedWith = (
 		change: Partial<SolveProps> = {},
 	): Partial<SolverScannerScreenProps> => ({
 		facelets: SOLVED_FACELETS,
-		solve: solveOf(change),
+		solve: solveOf({ selection: READY, ...change }),
 	});
+	/** 一覧は取得したが、初期状態が確定していない画面の入力。 */
+	const UNCONFIRMED: Partial<SolverScannerScreenProps> = {
+		facelets: null,
+		solve: solveOf({ selection: READY }),
+	};
 	const finished = (outcome: SolveOutcome): SolveRun => ({
 		kind: "finished",
 		solverId: "used",
@@ -909,13 +920,6 @@ describe("解法", () => {
 		}
 		return button.includes('disabled=""');
 	};
-
-	it("解法の入力を受け取らなければ、欄を出さない", () => {
-		const html = htmlOf({ facelets: SOLVED_FACELETS });
-		expect(html).not.toContain("solve-title");
-		expect(html).not.toContain("手数上限");
-		expect(htmlOf(confirmedWith())).toContain(">解法</h3>");
-	});
 
 	describe("解法ソルバーと手数上限の選択", () => {
 		it("一覧の順に並べ、渡された解法ソルバーと手数上限を、選んだ状態にする", () => {
@@ -985,13 +989,13 @@ describe("解法", () => {
 			["実行中", confirmedWith({ run: RUNNING }), false],
 			["一覧の取得中", confirmedWith({ selection: LOADING }), false],
 			["一覧がない", confirmedWith({ selection: UNAVAILABLE }), false],
-			["確定していない", { facelets: null, solve: solveOf() }, false],
+			["確定していない", UNCONFIRMED, false],
 		])("%s: 実行できるか", (_, change, expected) => {
 			expect(!isDisabled(htmlOf(change), "実行")).toBe(expected);
 		});
 
 		it("確定していないときだけ、実行できる条件を案内する", () => {
-			expect(htmlOf({ facelets: null, solve: solveOf() })).toContain(GUIDE);
+			expect(htmlOf(UNCONFIRMED)).toContain(GUIDE);
 			expect(htmlOf(confirmedWith())).not.toContain(GUIDE);
 		});
 
@@ -1074,9 +1078,14 @@ describe("解法", () => {
 			},
 		);
 
-		it("図の表示は、実行中も切り替えられる", () => {
-			const html = htmlAfter(["裏側"], confirmedWith({ run: RUNNING }));
+		it("初期状態を変えない、図の表示の切り替えとマスの選択は、実行中もできる", () => {
+			const onSelect = vi.fn<SolverScannerScreenProps["onSelect"]>();
+			const html = htmlAfter(["裏側", "D1 未選択"], {
+				...confirmedWith({ run: RUNNING }),
+				onSelect,
+			});
 			expect(drawnCells(html)[0]?.name).toMatch(/^[DLB]/);
+			expect(onSelect.mock.calls).toStrictEqual([[27]]);
 		});
 	});
 

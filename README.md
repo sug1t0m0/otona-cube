@@ -4,6 +4,15 @@
 
 現在は、比較の土台と、5 つ目の Step までを終えた段階である。全実装に共通の契約、計測と等価性検証のハーネス、Web Worker の配線、計測画面（Benchmark Lab）の最小の形、実験計画がある。Step 1（`step1-facelet`）、Step 2（`step2-cubie`）、Step 3（`step3-number-bug`）、Step 4（`step4-bigint`）、Step 5（`step5-wasm`）は実装を終え、計測値と考察を実験記録（[Step 1](docs/experiments/step1-facelet/README.md)、[Step 2](docs/experiments/step2-cubie/README.md)、[Step 3](docs/experiments/step3-number-bug/README.md)、[Step 4](docs/experiments/step4-bigint/README.md)、[Step 5](docs/experiments/step5-wasm/README.md)）にまとめた。Step 3 は、正しく動かないことを実証するための負の対照で、誤った結果を出すのが期待どおりの動作である。6 つの Step のうち、ソルバー本体がまだないのは、Step 6（`step6-typedarray`）だけである。
 
+公開ページには、切り替えて使う 2 つのビューがある。
+
+| ビュー | できること |
+|---|---|
+| Benchmark Lab | 実装済みのソルバーを、同じ入力と同じ条件で計測し、速度と検証の結果を比べる |
+| 3D Solver & Scanner | キューブの 48 マスの色を図に入力し、正しい状態かどうかを検査する。確定した状態を、選んだ解法ソルバーで解き、回す手順を一覧で示す。途中で中止できる |
+
+解法ソルバーは、`step1-facelet`、`step2-cubie`、`step4-bigint`、`step5-wasm` の 4 つから選ぶ。最初に選ばれているのは `step5-wasm` である。どれも手数を 1 手ずつ増やしながら総当たりで探す IDDFS（反復深化深さ優先探索）なので、手数上限は 8 手までとしている。解けるのは、8 手以内で完成する状態だけである。任意の状態を解く Kociemba 2-phase、Three.js による 3D の表示、カメラによる色の認識は、まだない。
+
 - [ARCHITECTURE.md](ARCHITECTURE.md): ディレクトリ構成、依存境界、検証の前提となる仕様
 - [AGENTS.md](AGENTS.md): 開発に参加するエージェントの運用規約
 - [docs/coding-style.md](docs/coding-style.md): TypeScript の実装スタイル

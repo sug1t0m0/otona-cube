@@ -3,7 +3,7 @@ import { Children, cloneElement, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EDITABLE_CELLS } from "../../domain/cube-input/model.ts";
-import { isFaceletString } from "../../domain/facelet.ts";
+import { isFaceletString, SOLVED_FACELETS } from "../../domain/facelet.ts";
 import { FACE_NAMES } from "../../domain/move.ts";
 import { ROTATION_VECTORS } from "../../domain/vectors.ts";
 import { App } from "../app.tsx";
@@ -53,46 +53,70 @@ const textIn = (node: ReactNode): string => textOf(renderToStaticMarkup(node));
 
 type Control = { readonly name: unknown; readonly press: unknown };
 
-/** 押せるボタンと、ラベルの付いた入力欄。 */
+/** ラベルの文字。選択欄の選択肢は含めない。 */
+const labelOf = (children: ReactNode): string =>
+	textIn(
+		Children.toArray(children).filter(
+			(child) => !(isValidElement(child) && child.type === "select"),
+		),
+	);
+
+/** 押せるボタンと、ラベルの付いた入力欄と選択欄。無効なものは含めない。 */
 const controlsIn = (node: ReactNode): readonly Control[] =>
 	Children.toArray(node).flatMap((child) => {
 		if (!isValidElement<Props>(child)) {
 			return [];
 		}
 		const { type, props } = child;
+		if (props.disabled === true) {
+			return [];
+		}
 		if (type === "button") {
 			const name = props["aria-label"] ?? textIn(props.children);
-			return props.disabled === true ? [] : [{ name, press: props.onClick }];
+			return [{ name, press: props.onClick }];
 		}
-		if (type === "input") {
+		if (type === "input" || type === "select") {
 			return [{ name: null, press: props.onChange }];
 		}
 		const inner = controlsIn(props.children);
 		return type === "label"
-			? inner.map(({ press }) => ({ name: textIn(props.children), press }))
+			? inner.map(({ press }) => ({ name: labelOf(props.children), press }))
 			: inner;
 	});
 
-const press = (tree: ReactNode, name: string): void => {
+/** value は、選択欄で選ぶ値。 */
+const press = (tree: ReactNode, name: string, value?: string): void => {
 	const found = controlsIn(tree).filter((control) => control.name === name);
 	const handler = found[0]?.press;
 	if (found.length !== 1 || typeof handler !== "function") {
 		throw new Error(`押せるものが 1 つではない: ${name}（${found.length}）`);
 	}
-	handler();
+	if (value === undefined) {
+		handler();
+	} else {
+		handler({ target: { value } });
+	}
 };
 
+/** 押すものの名前か、選択欄の名前とそこで選ぶ値。 */
+type Operation = string | readonly [name: string, value: string];
+
 /**
- * 画面を描画し、names を順に押した後の HTML を返す。
+ * 画面を描画し、operations を順に行った後の HTML を返す。
  * 描画の途中で状態を更新すると、React はその場で描画し直す。これを使い、DOM なしで操作を確かめる。
  */
-const htmlAfter = (screen: ReactElement, names: readonly string[]): string => {
-	const pending = [...names];
+const htmlAfter = (
+	screen: ReactElement,
+	operations: readonly Operation[],
+): string => {
+	const pending = [...operations];
 	function Operated() {
 		const tree = expand(screen);
-		const name = pending.shift();
-		if (name !== undefined) {
-			press(tree, name);
+		const operation = pending.shift();
+		if (typeof operation === "string") {
+			press(tree, operation);
+		} else if (operation !== undefined) {
+			press(tree, ...operation);
 		}
 		return tree;
 	}
@@ -119,6 +143,16 @@ const stateOf = (facelets: string): SolverScannerState =>
 		),
 		{ kind: "narrowing-changed", enabled: true },
 	]);
+
+/** 確定した初期状態で、一覧の先頭ではない解法ソルバーを既定にした応答が届いた状態。 */
+const READY: SolverScannerState = reduce(stateOf(SOLVED_FACELETS), {
+	kind: "solvers-loaded",
+	solvers: [
+		{ id: "shallow", maxDepthLimit: 3, defaultMaxDepth: 2 },
+		{ id: "deep", maxDepthLimit: 12, defaultMaxDepth: 9 },
+	],
+	defaultSolverId: "deep",
+});
 
 const TOGGLE = "矛盾する色を選べないようにする（絞り込み）";
 const UNDO = "取り消し（Undo）";
@@ -242,6 +276,93 @@ describe("SolverScanner", () => {
 	});
 });
 
+describe("解法", () => {
+	const after = (operations: readonly Operation[], initialState = READY) =>
+		htmlAfter(<SolverScanner initialState={initialState} />, operations);
+	/** 選んでいる解法ソルバーと手数上限。 */
+	const selectionOf = (html: string): readonly (string | undefined)[] => [
+		/<input type="radio"[^>]*checked=""[^>]*\/><span[^>]*>(.*?)</.exec(
+			html,
+		)?.[1],
+		/<option[^>]*selected=""[^>]*>(.*?)</.exec(html)?.[1],
+	];
+	const resultOf = (html: string): string =>
+		textOf(html.slice(html.indexOf('id="solve-result-title"'))).replace(
+			/^.*?結果/,
+			"",
+		);
+
+	it("一覧が届くまでは、取得していることを示し、実行できない", () => {
+		const html = after([], stateOf(SOLVED_FACELETS));
+		expect(html).toContain("解法ソルバーの一覧を取得している。");
+		expect(isDisabled(html, "実行")).toBe(true);
+	});
+
+	it("最初は、応答が示す既定の解法ソルバーと、その既定値を選んでいる", () => {
+		expect(selectionOf(after([]))).toStrictEqual(["deep", "9 手"]);
+	});
+
+	it("手数上限と解法ソルバーを選べて、選び直すと、手数上限が既定値になる", () => {
+		expect(selectionOf(after([["手数上限", "12"]]))).toStrictEqual([
+			"deep",
+			"12 手",
+		]);
+		expect(selectionOf(after([["手数上限", "12"], "shallow"]))).toStrictEqual([
+			"shallow",
+			"2 手",
+		]);
+	});
+
+	it("初期状態が確定しているときだけ、実行できる", () => {
+		expect(isDisabled(after([]), "実行")).toBe(false);
+		expect(isDisabled(after([CLEAR]), "実行")).toBe(true);
+	});
+
+	it("実行すると実行中になり、できる操作は、マスの選択、図の表示の切り替え、中止だけになる", () => {
+		const html = after(["実行"]);
+		expect(resultOf(html)).toMatch(/^実行中。/);
+		const enabled = [
+			...html.matchAll(/<(?:button|input|select)([^>]*)>([^<]*)/g),
+		]
+			.filter(
+				([, attributes = ""]) =>
+					!/disabled=""|aria-label="\w\d /.test(attributes),
+			)
+			.map(([, , name]) => name);
+		expect(enabled).toStrictEqual([
+			...["表側", "裏側", "両方"],
+			...["左回りに 120°", "右回りに 120°"],
+			"中止",
+		]);
+		expect(after(["実行", "U1 白"])).toContain('aria-label="U1 白"');
+	});
+
+	it("中止すると、使った設定とともに中止を示し、もう一度実行できる", () => {
+		const html = after([["手数上限", "4"], "実行", "中止"]);
+		expect(resultOf(html)).toBe("中止した。解法ソルバーdeep手数上限4 手");
+		expect(isDisabled(html, "実行")).toBe(false);
+		expect(resultOf(after(["実行", "中止", "実行"]))).toMatch(/^実行中。/);
+	});
+
+	it("終わり方を画面に渡し、初期状態が変わったら消す", () => {
+		const solved = [
+			{ kind: "solve-started" },
+			{
+				kind: "solve-ended",
+				outcome: { kind: "solved", solution: Uint8Array.of(3, 1) },
+			},
+		] as const satisfies readonly SolverScannerAction[];
+		const state = solved.reduce<SolverScannerState>(reduce, READY);
+		expect(resultOf(after([], state))).toMatch(/^2 手で解けた。.*R U2$/);
+		expect(resultOf(after([TOGGLE, "shallow"], state))).toMatch(
+			/^2 手で解けた。解法ソルバーdeep手数上限9 手/,
+		);
+		expect(resultOf(after([CLEAR], state))).toBe(
+			"実行すると、ここに結果を出す。",
+		);
+	});
+});
+
 describe("ビューの切り替え", () => {
 	const viewButton = (id: ViewId): string =>
 		VIEWS.filter((view) => view.id === id)
@@ -272,6 +393,34 @@ describe("ビューの切り替え", () => {
 		expect(back).toContain("選択中のマス: D7（未選択）");
 		expect(htmlAfter(<App />, [...names, TO_LAB, TO_SOLVER, "表側"])).toContain(
 			'aria-label="F3 赤"',
+		);
+	});
+
+	it("別のビューへ切り替えて戻っても、実行中の解法と、その結果が残る", () => {
+		/** 3D Solver & Scanner を READY から始める App。 */
+		const startReady = (node: ReactNode): ReactNode =>
+			Children.map(node, (child) => {
+				if (!isValidElement<Props>(child)) {
+					return child;
+				}
+				if (child.type === SolverScanner) {
+					return cloneElement(child, { initialState: READY });
+				}
+				return child.props.children === undefined
+					? child
+					: cloneElement(child, {}, startReady(child.props.children));
+			});
+		const ReadyApp = () => startReady(App());
+		const after = (operations: readonly Operation[]) =>
+			htmlAfter(<ReadyApp />, [TO_SOLVER, ...operations]);
+		const running = after(["実行", TO_LAB, TO_SOLVER]);
+		expect(running).toBe(after(["実行"]));
+		expect(running).toContain("実行中。");
+		const aborted = after(["実行", TO_LAB, TO_SOLVER, "中止", TO_LAB]);
+		expect(hiddenViews(aborted)).toStrictEqual(["solver-scanner-title"]);
+		expect(aborted).toContain("中止した。");
+		expect(after(["実行", "中止", TO_LAB, TO_SOLVER])).toBe(
+			after(["実行", "中止"]),
 		);
 	});
 
