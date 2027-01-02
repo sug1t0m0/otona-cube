@@ -14,7 +14,8 @@ const SOLVERS_INDEX = "^src/solvers/index\\.ts$";
 const STEP = "^src/solvers/(step[^/]+)/";
 const STEP_ENTRY = "^src/solvers/step[^/]+/index\\.ts$";
 const OWN_STEP = "^src/solvers/$1/";
-const WASM_PKG = "^src/solvers/step5-wasm/pkg/";
+// Wasm の生成物。pkg/ は計測用、pkg-kociemba/ は解法用のバイナリを持つ。
+const WASM_PKG = "^src/solvers/step5-wasm/pkg(-kociemba)?/";
 const BENCH = "^src/bench/";
 const WORKERS = "^src/workers/";
 // 直下は計測用（Benchmark Lab）、solver-scanner/ は解法用（3D Solver & Scanner）である。

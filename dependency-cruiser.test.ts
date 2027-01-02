@@ -196,7 +196,9 @@ const SOLVERS_INDEX = "src/solvers/index.ts";
 const STEP1_ENTRY = "src/solvers/step1-facelet/index.ts";
 const STEP1_INTERNAL = "src/solvers/step1-facelet/to.ts";
 const STEP5_ENTRY = "src/solvers/step5-wasm/index.ts";
+// Wasm の生成物は、計測用と解法用の 2 つである。
 const WASM_PKG = "src/solvers/step5-wasm/pkg/solver_wasm.js";
+const WASM_PKG_KOCIEMBA = "src/solvers/step5-wasm/pkg-kociemba/solver_wasm.js";
 // 計画にない step。step の規則がディレクトリ名に依存しないことを確かめる。
 const NEW_STEP_ENTRY = "src/solvers/step99-not-planned/index.ts";
 const NEW_STEP_INTERNAL = "src/solvers/step99-not-planned/to.ts";
@@ -227,6 +229,7 @@ const MODULES = [
 	STEP1_INTERNAL,
 	STEP5_ENTRY,
 	WASM_PKG,
+	WASM_PKG_KOCIEMBA,
 	NEW_STEP_ENTRY,
 	NEW_STEP_INTERNAL,
 	BENCH,
@@ -311,7 +314,7 @@ const ROWS: Row[] = [
 	},
 	{
 		from: "src/solvers/step5-wasm/from.ts",
-		allowed: [DOMAIN, STEP5_ENTRY, WASM_PKG],
+		allowed: [DOMAIN, STEP5_ENTRY, WASM_PKG, WASM_PKG_KOCIEMBA],
 		rowId: "B-21",
 	},
 	{
@@ -531,7 +534,9 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-22", "src/bench/b.ts", STEP1_INTERNAL],
 			["B-22", "src/app/d.ts", NEW_STEP_INTERNAL],
 			["B-30", "src/solvers/step1-facelet/d.ts", WASM_PKG],
+			["B-30", "src/solvers/step1-facelet/f.ts", WASM_PKG_KOCIEMBA],
 			["B-30", "src/bench/c.ts", WASM_PKG],
+			["B-30", "src/bench/h.ts", WASM_PKG_KOCIEMBA],
 			["B-40", "src/bench/d.ts", BENCH_PROTOCOL],
 			["B-50", "src/workers/b.ts", BENCH_WORKER_ENTRY],
 			["B-50", "src/workers/solver-scanner/a.ts", SOLVER_WORKER_ENTRY],
@@ -688,7 +693,9 @@ const VALID_PROJECT: Files = {
 	...Object.fromEntries(MODULES.map((path) => [path, MODULE])),
 	// 生成物の内部はたどらない。
 	[WASM_PKG]: 'import "./missing.js";\nexport const value = 1;\n',
-	[STEP5_ENTRY]: 'export { value } from "./pkg/solver_wasm.js";\n',
+	[WASM_PKG_KOCIEMBA]: 'import "./missing.js";\nexport const value = 1;\n',
+	[STEP5_ENTRY]:
+		'export { value } from "./pkg/solver_wasm.js";\nexport { value as kociemba } from "./pkg-kociemba/solver_wasm.js";\n',
 	// Worker の生成は import に数えない。
 	[BENCH_CLIENT]:
 		'export const create = () => new Worker(new URL("./to.worker.ts", import.meta.url), { type: "module" });\n',
