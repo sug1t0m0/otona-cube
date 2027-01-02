@@ -80,10 +80,11 @@ describe("初期化", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("公開するのは、契約の値と初期化関数だけである", async () => {
+	it("公開するのは、2 つの契約の値と初期化関数だけである", async () => {
 		expect(Object.keys(await loadAdapter()).sort()).toEqual([
 			"initialize",
 			"step5Wasm",
+			"step5WasmStateSolver",
 		]);
 	});
 

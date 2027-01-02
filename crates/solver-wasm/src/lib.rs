@@ -8,6 +8,7 @@ pub mod step5;
 #[cfg(test)]
 mod vectors;
 
+use step5::SolveResult;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// 連続回転。終状態の 54 文字のフェイスレット文字列を返す。
@@ -32,4 +33,15 @@ pub fn solve_iddfs(scramble: &[u8], max_depth: u32) -> Vec<u8> {
     bytes.extend(result.visited_nodes.to_le_bytes());
     bytes.extend(result.solution);
     bytes
+}
+
+/// IDDFS による解法。結果の種類の 1 バイト（0 = 手数の上限までに見つからなかった、1 = 解けた、
+/// 2 = 入力が不正である）、解の Move ID 列（1 手 1 バイト。解けたときだけ）の順に詰めて返す。
+#[wasm_bindgen]
+pub fn solve(facelets: &str, max_depth: u32) -> Vec<u8> {
+    match step5::solve(facelets, max_depth) {
+        SolveResult::NotFound => vec![0],
+        SolveResult::Solved(solution) => [vec![1], solution].concat(),
+        SolveResult::InvalidInput => vec![2],
+    }
 }

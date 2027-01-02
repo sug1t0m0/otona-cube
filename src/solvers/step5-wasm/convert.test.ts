@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { toCubeWords, toSearchResult, toU32 } from "./convert.ts";
+import {
+	toCubeWords,
+	toSearchResult,
+	toSolveResult,
+	toU32,
+} from "./convert.ts";
 
 // Rust が返すことのない値も含めて、詰め方（ARCHITECTURE.md 3.7）の検証と変換を、バイト列で直接確かめる。
 
@@ -89,6 +94,55 @@ describe("toSearchResult", () => {
 		["解に 18 がある", searchBytes(1, 1n, 0, 18)],
 	])("詰め方に合わないバイト列は例外にする: %s", (_, bytes) => {
 		expect(() => toSearchResult(bytes)).toThrow(RangeError);
+	});
+});
+
+describe("toSolveResult", () => {
+	it.each([
+		["0 は、見つからなかった", [0], { kind: "not-found" }],
+		[
+			"1 は、解けた",
+			[1, 0, 17],
+			{ kind: "solved", solution: Uint8Array.of(0, 17) },
+		],
+		[
+			"1 だけなら、0 手で解けた",
+			[1],
+			{ kind: "solved", solution: new Uint8Array(0) },
+		],
+		["2 は、入力が不正である", [2], { kind: "invalid-input" }],
+	])("先頭のバイトを結果の種類として読む: %s", (_, bytes, expected) => {
+		expect(toSolveResult(Uint8Array.from(bytes))).toStrictEqual(expected);
+	});
+
+	it("大きな領域の途中を指すバイト列でも、その範囲だけを読む", () => {
+		const region = Uint8Array.of(0xff, 0xff, 1, 5, 0xff);
+		expect(toSolveResult(region.subarray(2, 4))).toStrictEqual({
+			kind: "solved",
+			solution: Uint8Array.of(5),
+		});
+	});
+
+	it("解は、渡したバイト列とは別の領域にある", () => {
+		const bytes = Uint8Array.of(1, 2);
+		const result = toSolveResult(bytes);
+		bytes.fill(0xff);
+		expect(result).toStrictEqual({
+			kind: "solved",
+			solution: Uint8Array.of(2),
+		});
+	});
+
+	it.each([
+		["空", []],
+		["種類が 3", [3]],
+		["種類が 255", [255]],
+		["見つからなかったのに解がある", [0, 0]],
+		["入力が不正なのに解がある", [2, 0]],
+		["解に 18 がある", [1, 0, 18]],
+		["解に 255 がある", [1, 255]],
+	])("詰め方に合わないバイト列は例外にする: %s", (_, bytes) => {
+		expect(() => toSolveResult(Uint8Array.from(bytes))).toThrow(RangeError);
 	});
 });
 

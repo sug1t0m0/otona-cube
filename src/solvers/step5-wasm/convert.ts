@@ -3,12 +3,16 @@
 
 import type { CubeWords, SearchResult } from "../../domain/contract.ts";
 import { isMoveId } from "../../domain/move.ts";
+import type { SolveResult } from "../../domain/state-solver.ts";
 
 /** 64bit × 2 出力の長さ。corners と edges が 8 バイトずつ。 */
 const WORDS_LENGTH = 16;
 
 /** IDDFS の結果のうち、解より前の部分の長さ。found が 1 バイト、visitedNodes が 8 バイト。 */
 const SEARCH_HEADER_LENGTH = 9;
+
+/** 解法の結果の種類。並び順が、先頭の 1 バイトの値になる。 */
+const SOLVE_KINDS = ["not-found", "solved", "invalid-input"] as const;
 
 const U32_MAX = 0xffff_ffff;
 
@@ -68,4 +72,24 @@ export const toSearchResult = (bytes: Uint8Array): SearchResult => {
 		throw new RangeError(`解に Move ID ではない値があります: ${solution}`);
 	}
 	return { found: found === 1, solution, visitedNodes: Number(visitedNodes) };
+};
+
+/** 解法のバイト列を、解法の契約の結果にする。解は、渡したバイト列とは別の領域に写す。 */
+export const toSolveResult = (bytes: Uint8Array): SolveResult => {
+	if (bytes.length === 0) {
+		throw new RangeError("解法の結果は 1 バイト以上です: 0 バイト");
+	}
+	const code = viewOf(bytes).getUint8(0);
+	const kind = SOLVE_KINDS[code];
+	const solution = bytes.slice(1);
+	if (kind === undefined) {
+		throw new RangeError(`解法の結果の種類は 0 から 2 です: ${code}`);
+	}
+	if (kind !== "solved" && solution.length > 0) {
+		throw new RangeError("解けていないのに、解の Move ID 列があります");
+	}
+	if (!solution.every(isMoveId)) {
+		throw new RangeError(`解に Move ID ではない値があります: ${solution}`);
+	}
+	return kind === "solved" ? { kind, solution } : { kind };
 };
