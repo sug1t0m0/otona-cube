@@ -86,7 +86,23 @@ function RecoveryGuide() {
 	);
 }
 
+const guideText = ({
+	input,
+	selected,
+	locked,
+}: Pick<PaletteProps, "input" | "selected"> & {
+	readonly locked: boolean;
+}): string => {
+	if (locked) {
+		return "解法の実行中は、色の入力を変えられない。";
+	}
+	return selected === null
+		? "図のマスを選ぶと、色を入れられる。"
+		: `選択中のマス: ${cellName(selected)}（${colorName(input[selected])}）`;
+};
+
 export function Palette({
+	locked,
 	input,
 	selected,
 	narrowingEnabled,
@@ -97,7 +113,10 @@ export function Palette({
 	onUndo,
 	onReset,
 	onNarrowingChange,
-}: PaletteProps) {
+}: PaletteProps & {
+	/** 入力を変える操作を、すべて受け付けないか。 */
+	readonly locked: boolean;
+}) {
 	const currentColor = selected === null ? null : input[selected];
 	// 絞り込みが働くのは、マスを選んでいて、解除していない間だけである。
 	const narrowed = selected !== null && narrowingEnabled ? choices : [];
@@ -109,17 +128,13 @@ export function Palette({
 			<h3 id="palette-title" className="font-bold">
 				色の入力
 			</h3>
-			<p className="mt-1 text-sm">
-				{selected === null
-					? "図のマスを選ぶと、色を入れられる。"
-					: `選択中のマス: ${cellName(selected)}（${colorName(currentColor)}）`}
-			</p>
+			<p className="mt-1 text-sm">{guideText({ input, selected, locked })}</p>
 			<div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
 				{FACE_NAMES.map((color) => (
 					<button
 						key={color}
 						type="button"
-						disabled={!isSelectable(color)}
+						disabled={locked || !isSelectable(color)}
 						aria-pressed={currentColor === color}
 						onClick={() => onSetColor(color)}
 						className={`min-h-14 rounded-md border-2 border-slate-900 font-bold disabled:border-slate-400 disabled:border-dashed disabled:opacity-40 aria-pressed:ring-4 aria-pressed:ring-slate-400 ${COLORS[color].swatch}`}
@@ -129,18 +144,24 @@ export function Palette({
 				))}
 			</div>
 			<div className="mt-3 flex flex-wrap gap-2">
-				<Button disabled={currentColor === null} onClick={onClearColor}>
+				<Button
+					disabled={locked || currentColor === null}
+					onClick={onClearColor}
+				>
 					未選択に戻す
 				</Button>
-				<Button disabled={!canUndo} onClick={onUndo}>
+				<Button disabled={locked || !canUndo} onClick={onUndo}>
 					取り消し（Undo）
 				</Button>
-				<Button onClick={onReset}>初期状態に戻す</Button>
+				<Button disabled={locked} onClick={onReset}>
+					初期状態に戻す
+				</Button>
 			</div>
 			<label className="mt-2 flex min-h-11 items-center gap-3 text-sm">
 				<input
 					type="checkbox"
 					className="size-5 shrink-0"
+					disabled={locked}
 					checked={narrowingEnabled}
 					onChange={() => onNarrowingChange(!narrowingEnabled)}
 				/>

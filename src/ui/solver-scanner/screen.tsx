@@ -13,12 +13,16 @@ import { INITIAL_DISPLAY, reduceDisplay } from "./display.ts";
 import { InspectionResult } from "./inspection-result.tsx";
 import type { PaletteProps } from "./palette.tsx";
 import { Palette } from "./palette.tsx";
+import type { SolveProps } from "./solve-panel.tsx";
+import { SolvePanel } from "./solve-panel.tsx";
 
 export type SolverScannerScreenProps = PaletteProps & {
 	readonly inspection: Inspection;
 	/** 確定したフェイスレット文字列。入力が終わっていないか、矛盾があれば null。 */
 	readonly facelets: FaceletString | null;
 	readonly onSelect: (cell: EditableCell) => void;
+	/** 解法の状態と操作。app が結線するまでは省略でき、省略すると解法の欄を出さない。 */
+	readonly solve?: SolveProps;
 	readonly initialDisplay?: Display;
 };
 
@@ -26,6 +30,7 @@ export function SolverScannerScreen({
 	inspection,
 	facelets,
 	onSelect,
+	solve,
 	initialDisplay = INITIAL_DISPLAY,
 	...palette
 }: SolverScannerScreenProps) {
@@ -52,7 +57,7 @@ export function SolverScannerScreen({
 					onSelect={onSelect}
 				/>
 				<div className="grid min-w-0 content-start gap-8">
-					<Palette {...palette} />
+					<Palette {...palette} locked={solve?.run.kind === "running"} />
 					<InspectionResult
 						inspection={inspection}
 						facelets={facelets}
@@ -64,6 +69,9 @@ export function SolverScannerScreen({
 					/>
 				</div>
 			</div>
+			{solve !== undefined && (
+				<SolvePanel {...solve} confirmed={facelets !== null} />
+			)}
 		</section>
 	);
 }

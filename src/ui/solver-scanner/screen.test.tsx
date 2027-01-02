@@ -21,13 +21,16 @@ import {
 } from "../../domain/cube-input/model.ts";
 import { SOLVED_FACELETS } from "../../domain/facelet.ts";
 import type { FaceName } from "../../domain/move.ts";
-import { FACE_NAMES } from "../../domain/move.ts";
+import { FACE_NAMES, MOVE_NAMES } from "../../domain/move.ts";
+import type { StateSolverInfo } from "../../domain/state-solver.ts";
 import type { Display, Layout } from "./display.ts";
 import { cellName } from "./labels.ts";
 import type { Side, ViewTurn } from "./projection.ts";
 import { rhombiOf, SIDES } from "./projection.ts";
 import type { SolverScannerScreenProps } from "./screen.tsx";
 import { SolverScannerScreen } from "./screen.tsx";
+import type { SolveOutcome, SolveRun, SolverSelection } from "./solve.ts";
+import type { SolveProps } from "./solve-panel.tsx";
 
 // 判定は呼ばず、親から渡される結果を手で作る。
 
@@ -215,20 +218,40 @@ const press = (tree: ReactNode, name: string): void => {
 	handler();
 };
 
+/** ラベルの付いた選択欄を、名前で選んで、値を変える。 */
+const choose = (tree: ReactNode, name: string, value: string): void => {
+	const handlers = elementsOf(tree)
+		.filter(({ type }) => type === "label")
+		.filter(({ props }) => textIn(props.children).startsWith(name))
+		.flatMap(({ props }) => elementsOf(props.children))
+		.filter(({ type, props }) => type === "select" && props.disabled !== true)
+		.map(({ props }) => props.onChange);
+	const [handler] = handlers;
+	if (handlers.length !== 1 || typeof handler !== "function") {
+		throw new Error(`選べる欄が 1 つではない: ${name}（${handlers.length}）`);
+	}
+	handler({ target: { value } });
+};
+
+/** 押すものの名前か、選択欄の名前とそこで選ぶ値。 */
+type Operation = string | readonly [name: string, value: string];
+
 /**
- * 画面を描画し、names を順に押した後の HTML を返す。
+ * 画面を描画し、operations を順に行った後の HTML を返す。
  * 描画の途中で状態を更新すると、React はその場で描画し直す。これを使い、DOM なしで操作を確かめる。
  */
 const htmlAfter = (
-	names: readonly string[],
+	operations: readonly Operation[],
 	change: Partial<SolverScannerScreenProps> = {},
 ): string => {
-	const pending = [...names];
+	const pending = [...operations];
 	function Operated() {
 		const tree = SolverScannerScreen(propsOf(change));
-		const name = pending.shift();
-		if (name !== undefined) {
-			press(tree, name);
+		const operation = pending.shift();
+		if (typeof operation === "string") {
+			press(tree, operation);
+		} else if (operation !== undefined) {
+			choose(tree, ...operation);
 		}
 		return tree;
 	}
@@ -819,6 +842,310 @@ describe("フェイスレット文字列", () => {
 		});
 		expect(outputOf(html)).toBeUndefined();
 		expect(html).toContain("矛盾があるので、確定できない。");
+	});
+});
+
+describe("解法", () => {
+	const SHALLOW: StateSolverInfo = {
+		id: "shallow",
+		maxDepthLimit: 3,
+		defaultMaxDepth: 2,
+	};
+	const DEEP: StateSolverInfo = {
+		id: "deep",
+		maxDepthLimit: 12,
+		defaultMaxDepth: 9,
+	};
+	/** 一覧の先頭ではない解法ソルバーを選んでいる。 */
+	const READY: SolverSelection = {
+		kind: "ready",
+		solvers: [SHALLOW, DEEP],
+		solver: DEEP,
+		maxDepth: 9,
+	};
+	const LOADING: SolverSelection = { kind: "loading" };
+	const UNAVAILABLE: SolverSelection = {
+		kind: "failed",
+		message: "一覧を読めません",
+	};
+	const IDLE: SolveRun = { kind: "idle" };
+	const RUNNING: SolveRun = { kind: "running" };
+
+	const solveOf = (change: Partial<SolveProps> = {}): SolveProps => ({
+		selection: READY,
+		run: IDLE,
+		onChooseSolver: () => {},
+		onChooseMaxDepth: () => {},
+		onRun: () => {},
+		onAbort: () => {},
+		...change,
+	});
+	/** 初期状態が確定した画面の入力。 */
+	const confirmedWith = (
+		change: Partial<SolveProps> = {},
+	): Partial<SolverScannerScreenProps> => ({
+		facelets: SOLVED_FACELETS,
+		solve: solveOf(change),
+	});
+	const finished = (outcome: SolveOutcome): SolveRun => ({
+		kind: "finished",
+		solverId: "used",
+		maxDepth: 5,
+		outcome,
+	});
+	const SOLVED = finished({ kind: "solved", solution: Uint8Array.of(0) });
+
+	/** 見出しの id が titleId の区画から、最後までの HTML。 */
+	const sectionOf = (html: string, titleId: string): string =>
+		html.slice(html.indexOf(`<section aria-labelledby="${titleId}"`));
+	const resultOf = (run: SolveRun): string =>
+		textOf(
+			sectionOf(htmlOf(confirmedWith({ run })), "solve-result-title"),
+		).replaceAll("&#x27;", "'");
+	const isDisabled = (html: string, name: string): boolean => {
+		const button = new RegExp(`<button[^>]*>${name}</button>`).exec(html)?.[0];
+		if (button === undefined) {
+			throw new Error(`ボタンがない: ${name}`);
+		}
+		return button.includes('disabled=""');
+	};
+
+	it("解法の入力を受け取らなければ、欄を出さない", () => {
+		const html = htmlOf({ facelets: SOLVED_FACELETS });
+		expect(html).not.toContain("solve-title");
+		expect(html).not.toContain("手数上限");
+		expect(htmlOf(confirmedWith())).toContain(">解法</h3>");
+	});
+
+	describe("解法ソルバーと手数上限の選択", () => {
+		it("一覧の順に並べ、渡された解法ソルバーと手数上限を、選んだ状態にする", () => {
+			const html = htmlOf(confirmedWith());
+			const radios = [
+				...html.matchAll(
+					/<input type="radio"([^>]*)\/><span[^>]*>(.*?)<\/span>/g,
+				),
+			].map(([, attributes = "", id]) => [id, attributes.includes("checked")]);
+			expect(radios).toStrictEqual([
+				["shallow", false],
+				["deep", true],
+			]);
+			expect(html.match(/<option[^>]*selected=""[^>]*>[^<]*/g)).toStrictEqual([
+				'<option value="9" selected="">9 手',
+			]);
+		});
+
+		it.each([SHALLOW, DEEP])(
+			"手数上限は、0 から、選んだ解法ソルバーの最大値まで選べる: $maxDepthLimit",
+			(solver) => {
+				const html = htmlOf(
+					confirmedWith({ selection: { ...READY, solver, maxDepth: 0 } }),
+				);
+				const depths = [...html.matchAll(/<option value="(\d+)"/g)].map(
+					([, value]) => Number(value),
+				);
+				expect(depths).toStrictEqual([
+					...new Array(solver.maxDepthLimit + 1).keys(),
+				]);
+			},
+		);
+
+		it("選んだ解法ソルバーと手数上限を、親へ伝える", () => {
+			const onChooseSolver = vi.fn<SolveProps["onChooseSolver"]>();
+			const onChooseMaxDepth = vi.fn<SolveProps["onChooseMaxDepth"]>();
+			const change = confirmedWith({ onChooseSolver, onChooseMaxDepth });
+			htmlAfter(["shallow"], change);
+			expect(onChooseSolver.mock.calls).toStrictEqual([[SHALLOW]]);
+			expect(onChooseMaxDepth).not.toHaveBeenCalled();
+			htmlAfter([["手数上限", "12"]], change);
+			expect(onChooseMaxDepth.mock.calls).toStrictEqual([[12]]);
+			expect(onChooseSolver).toHaveBeenCalledTimes(1);
+		});
+
+		it("一覧の取得中と、取得できなかったときを区別して示し、選択の欄を出さない", () => {
+			const loading = htmlOf(confirmedWith({ selection: LOADING }));
+			const failed = htmlOf(confirmedWith({ selection: UNAVAILABLE }));
+			expect(loading).toContain("解法ソルバーの一覧を取得している。");
+			expect(loading).not.toContain("取得できなかった");
+			expect(textOf(failed)).toContain(
+				"|解法ソルバーの一覧を取得できなかった。|一覧を読めません|",
+			);
+			expect(failed).not.toContain("取得している");
+			for (const html of [loading, failed]) {
+				expect(html).not.toMatch(/type="radio"|<select/);
+			}
+		});
+	});
+
+	describe("実行と中止", () => {
+		const GUIDE = "48 マスがすべて埋まり、矛盾がなければ、実行できる。";
+
+		it.each<[string, Partial<SolverScannerScreenProps>, boolean]>([
+			["確定していて、一覧がある", confirmedWith(), true],
+			["実行が終わった後", confirmedWith({ run: SOLVED }), true],
+			["実行中", confirmedWith({ run: RUNNING }), false],
+			["一覧の取得中", confirmedWith({ selection: LOADING }), false],
+			["一覧がない", confirmedWith({ selection: UNAVAILABLE }), false],
+			["確定していない", { facelets: null, solve: solveOf() }, false],
+		])("%s: 実行できるか", (_, change, expected) => {
+			expect(!isDisabled(htmlOf(change), "実行")).toBe(expected);
+		});
+
+		it("確定していないときだけ、実行できる条件を案内する", () => {
+			expect(htmlOf({ facelets: null, solve: solveOf() })).toContain(GUIDE);
+			expect(htmlOf(confirmedWith())).not.toContain(GUIDE);
+		});
+
+		it("実行と、実行中の中止を、親へ伝える", () => {
+			const onRun = vi.fn<SolveProps["onRun"]>();
+			const onAbort = vi.fn<SolveProps["onAbort"]>();
+			htmlAfter(["実行"], confirmedWith({ onRun, onAbort }));
+			expect([onRun, onAbort].map(({ mock }) => mock.calls.length)).toEqual([
+				1, 0,
+			]);
+			htmlAfter(["中止"], confirmedWith({ run: RUNNING, onRun, onAbort }));
+			expect([onRun, onAbort].map(({ mock }) => mock.calls.length)).toEqual([
+				1, 1,
+			]);
+		});
+
+		it("中止は、実行中だけ押せる", () => {
+			const canAbort = (run: SolveRun): boolean =>
+				!isDisabled(htmlOf(confirmedWith({ run })), "中止");
+			expect([IDLE, RUNNING, SOLVED].map(canAbort)).toStrictEqual([
+				false,
+				true,
+				false,
+			]);
+		});
+	});
+
+	describe("実行中の入力", () => {
+		/** 実行中でなければ、色の入力も設定も、すべて変えられる画面。 */
+		const editable = (run: SolveRun): string =>
+			htmlOf({
+				...confirmedWith({ run }),
+				input: inputOf({ 0: "R" }),
+				selected: 0,
+				choices: SELECTABLE,
+				canUndo: true,
+			});
+		/** 操作できるものの名前か、選択欄なら種類。 */
+		const enabledIn = (html: string): readonly string[] =>
+			[
+				...html.matchAll(
+					/<(button|input|select)([^>]*)>(?:<span[^>]*>)?([^<]*)/g,
+				),
+			]
+				.filter(([, , attributes = ""]) => !attributes.includes('disabled=""'))
+				.map(([, tag = "", , name = ""]) => (tag === "select" ? tag : name));
+		const palettePart = (html: string): string =>
+			/<section aria-labelledby="palette-title">.*?<\/section>/.exec(
+				html,
+			)?.[0] ?? "";
+		const solvePart = (html: string): string => sectionOf(html, "solve-title");
+		const EDITS = [
+			...["白", "赤", "緑", "黄", "橙", "青"],
+			...["未選択に戻す", "取り消し（Undo）", "初期状態に戻す"],
+			"矛盾する色を選べないようにする（絞り込み）",
+		];
+
+		it("色の入力を変える操作を、すべて受け付けない", () => {
+			const palette = palettePart(editable(RUNNING));
+			expect(palette).toContain("解法の実行中は、色の入力を変えられない。");
+			expect(enabledIn(palette)).toStrictEqual([]);
+		});
+
+		it("設定の変更と重ねての実行を受け付けず、中止だけができる", () => {
+			expect(enabledIn(solvePart(editable(RUNNING)))).toStrictEqual(["中止"]);
+		});
+
+		it.each([IDLE, SOLVED, finished({ kind: "aborted" })])(
+			"実行中でなければ、すべて変えられる: $kind",
+			(run) => {
+				const html = editable(run);
+				expect(enabledIn(palettePart(html))).toStrictEqual(EDITS);
+				expect(enabledIn(solvePart(html))).toStrictEqual([
+					"shallow",
+					"deep",
+					"select",
+					"実行",
+				]);
+				expect(html).not.toContain("解法の実行中は");
+			},
+		);
+
+		it("図の表示は、実行中も切り替えられる", () => {
+			const html = htmlAfter(["裏側"], confirmedWith({ run: RUNNING }));
+			expect(drawnCells(html)[0]?.name).toMatch(/^[DLB]/);
+		});
+	});
+
+	describe("結果", () => {
+		const USED = "|解法ソルバー|used|手数上限|5 手|";
+
+		it("実行する前と実行中は、状態だけを示す", () => {
+			expect(resultOf(IDLE)).toBe("|結果|実行すると、ここに結果を出す。|");
+			expect(resultOf(RUNNING)).toBe(
+				"|結果|実行中。終わるか中止するまで、色の入力と設定は変えられない。|",
+			);
+		});
+
+		it("解けたら、使った設定、総手数、持ち方、1 手ずつの一覧、1 行の表記を示す", () => {
+			// R U2 F'
+			const solution = Uint8Array.of(3, 1, 8);
+			expect(resultOf(finished({ kind: "solved", solution }))).toBe(
+				"|結果|3 手で解けた。" +
+					`${USED}総手数（HTM）|3 手` +
+					"|中央が白（U）の面を上、緑（F）の面を手前にして持つ。手順の途中で持ち替えない。" +
+					"|時計回りと反時計回りは、回す面を外側から正面に見たときの向きである。" +
+					"|順番|回転記号|回す面|向きと角度" +
+					"|1|R|R| 赤|時計回りに 90°" +
+					"|2|U2|U| 白|180°" +
+					"|3|F'|F| 緑|反時計回りに 90°" +
+					"|1 行の表記|R U2 F'|",
+			);
+		});
+
+		it("18 種の回転を、1 手に 1 行ずつ、列の順に並べる", () => {
+			const solution = Uint8Array.from(MOVE_NAMES.keys()).toReversed();
+			const run = finished({ kind: "solved", solution });
+			const rows = [
+				...htmlOf(confirmedWith({ run })).matchAll(/<tr [^>]*><td.*?<\/tr>/g),
+			].map(([row]) => textOf(row).replaceAll("&#x27;", "'").split("|"));
+			expect(rows.map(([, order]) => Number(order))).toStrictEqual(
+				[...MOVE_NAMES.keys()].map((index) => index + 1),
+			);
+			expect(rows.map(([, , name]) => name)).toStrictEqual(
+				MOVE_NAMES.toReversed(),
+			);
+			expect(resultOf(run)).toContain(`|${MOVE_NAMES.toReversed().join(" ")}|`);
+		});
+
+		it("0 手なら、すでに完成していて回す手がないことを示し、手順を出さない", () => {
+			const solution = new Uint8Array(0);
+			expect(resultOf(finished({ kind: "solved", solution }))).toBe(
+				`|結果|すでに完成していて、回す手がない。${USED}総手数（HTM）|0 手|`,
+			);
+		});
+
+		it.each<[SolveOutcome, string]>([
+			[{ kind: "not-found" }, "|手数上限の 5 手までに、解が見つからなかった。"],
+			[
+				{ kind: "invalid-input" },
+				"|入力が不正である。正しいキューブを回しても作れない状態だと、解法ソルバーが判定した。",
+			],
+			[
+				{ kind: "solver-failed", message: "計算できません" },
+				"|解法ソルバーが例外を投げた。|計算できません",
+			],
+			[
+				{ kind: "failed", message: "応答がありません" },
+				"|解法を実行できなかった。|応答がありません",
+			],
+			[{ kind: "aborted" }, "|中止した。"],
+		])("そのほかの終わり方を、互いに区別して示す: $0.kind", (outcome, text) => {
+			expect(resultOf(finished(outcome))).toBe(`|結果${text}${USED}`);
+		});
 	});
 });
 

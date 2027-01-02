@@ -7,8 +7,21 @@ import type {
 	Conflict,
 	PieceColors,
 } from "../../domain/cube-input/model.ts";
-import type { FaceName } from "../../domain/move.ts";
-import { FACE_NAMES } from "../../domain/move.ts";
+import type {
+	Face,
+	FaceName,
+	MoveId,
+	MoveName,
+	Turn,
+} from "../../domain/move.ts";
+import {
+	FACE_NAMES,
+	FACES,
+	faceOf,
+	moveNameOf,
+	turnOf,
+} from "../../domain/move.ts";
+import type { SolveOutcome } from "./solve.ts";
 
 /** 色の名前と、Tailwind CSS のクラス。ink は、その色の上に載せる文字の色。 */
 type ColorStyle = {
@@ -109,5 +122,59 @@ export const describeConflict = (conflict: Conflict): string => {
 			return "コーナーの向きの合計が合わない。コーナーが 1 個だけねじれたような状態で、正しいキューブを回しても作れない。";
 		case "permutation-parity":
 			return "コーナーとエッジの並びの偶奇が合わない。2 個のパーツだけが入れ替わったような状態で、正しいキューブを回しても作れない。";
+	}
+};
+
+const FACE_NAME_OF = {
+	[FACES.U]: "U",
+	[FACES.R]: "R",
+	[FACES.F]: "F",
+	[FACES.D]: "D",
+	[FACES.L]: "L",
+	[FACES.B]: "B",
+} satisfies Readonly<Record<Face, FaceName>>;
+
+/** 回す面を外側から正面に見たときの、向きと角度。 */
+const TURN_LABELS = {
+	1: "時計回りに 90°",
+	2: "180°",
+	3: "反時計回りに 90°",
+} satisfies Readonly<Record<Turn, string>>;
+
+type MoveLabels = {
+	/** 回転記号。 */
+	readonly name: MoveName;
+	/** 回す面。 */
+	readonly face: FaceName;
+	/** 向きと角度。 */
+	readonly turn: string;
+};
+
+export const describeMove = (move: MoveId): MoveLabels => ({
+	name: moveNameOf(move),
+	face: FACE_NAME_OF[faceOf(move)],
+	turn: TURN_LABELS[turnOf(move)],
+});
+
+/** 実行の終わり方。失敗のメッセージは含めない。 */
+export const describeOutcome = (
+	outcome: SolveOutcome,
+	maxDepth: number,
+): string => {
+	switch (outcome.kind) {
+		case "solved":
+			return outcome.solution.length === 0
+				? "すでに完成していて、回す手がない。"
+				: `${outcome.solution.length} 手で解けた。`;
+		case "not-found":
+			return `手数上限の ${maxDepth} 手までに、解が見つからなかった。`;
+		case "invalid-input":
+			return "入力が不正である。正しいキューブを回しても作れない状態だと、解法ソルバーが判定した。";
+		case "solver-failed":
+			return "解法ソルバーが例外を投げた。";
+		case "failed":
+			return "解法を実行できなかった。";
+		case "aborted":
+			return "中止した。";
 	}
 };
