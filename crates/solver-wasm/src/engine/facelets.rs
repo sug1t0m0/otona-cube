@@ -72,7 +72,11 @@ fn paint<const N: usize>(
 /// フェイスレット文字列のバイト列。面の文字は 1 バイトなので、1 バイトが 1 マスに当たる。
 type Colors = [u8; FACELET_COUNT];
 
+// ここから `State::from_facelets` までは、反復子をつなげず、固定長の配列とループで書く。反復子の型ごとに
+// 作られる関数が Wasm のバイナリに増えると、V8 がインライン化に使う予算が減り、`step5` の探索が遅くなる。
+
 /// 1 つの位置から読み取ったパーツ。
+#[derive(Clone, Copy)]
 struct Cubie {
     number: usize,
     orientation: usize,
@@ -84,52 +88,81 @@ fn shows(colors: &Colors, (face, facelet): Facelet, color: u8) -> bool {
     char::from(colors[index]) == FACE_NAMES[usize::from(color)]
 }
 
-/// `paint` の逆。位置の順に、見える色がすべて合うパーツと向きを探す。
-/// どのパーツにも当たらない位置があれば、`None` を返す。
-fn read_cubies<const N: usize>(colors: &Colors, places: &[[Facelet; N]]) -> Option<Vec<Cubie>> {
-    let cubie_at = |place: &[Facelet; N]| {
-        (0..places.len())
-            .flat_map(|number| {
-                (0..N).map(move |orientation| Cubie {
+/// `place` のマスに見える色がすべて合う、パーツと向きを探す。どのパーツにも当たらなければ、`None` を返す。
+fn cubie_at<const N: usize>(
+    colors: &Colors,
+    place: &[Facelet; N],
+    places: &[[Facelet; N]],
+) -> Option<Cubie> {
+    for (number, names) in places.iter().enumerate() {
+        for orientation in 0..N {
+            let mut matches = true;
+            for n in 0..N {
+                let (color, _) = names[n];
+                matches &= shows(colors, place[(n + orientation) % N], color);
+            }
+            if matches {
+                return Some(Cubie {
                     number,
                     orientation,
-                })
-            })
-            .find(|cubie| {
-                let mut names = places[cubie.number].iter().enumerate();
-                names.all(|(n, &(color, _))| {
-                    shows(colors, place[(n + cubie.orientation) % N], color)
-                })
-            })
-    };
-    places.iter().map(cubie_at).collect()
+                });
+            }
+        }
+    }
+    None
 }
 
-/// すべての番号が 1 回ずつ現れるかどうか。
+/// `paint` の逆。位置の順に、パーツと向きを読み取る。どれかの位置で読み取れなければ、`None` を返す。
+fn read_cubies<const N: usize, const COUNT: usize>(
+    colors: &Colors,
+    places: &[[Facelet; N]; COUNT],
+) -> Option<[Cubie; COUNT]> {
+    let mut cubies = [Cubie {
+        number: 0,
+        orientation: 0,
+    }; COUNT];
+    for (position, place) in places.iter().enumerate() {
+        cubies[position] = cubie_at(colors, place, places)?;
+    }
+    Some(cubies)
+}
+
+/// すべての番号が 1 回ずつ現れるかどうか。番号は、`cubies` の長さより小さい。
 fn is_permutation(cubies: &[Cubie]) -> bool {
-    (0..cubies.len()).all(|number| cubies.iter().any(|cubie| cubie.number == number))
+    let mut seen = 0_u32;
+    for cubie in cubies {
+        seen |= 1 << cubie.number;
+    }
+    seen == (1 << cubies.len()) - 1
 }
 
 fn orientation_sum(cubies: &[Cubie]) -> usize {
-    cubies.iter().map(|cubie| cubie.orientation).sum()
+    let mut sum = 0;
+    for cubie in cubies {
+        sum += cubie.orientation;
+    }
+    sum
 }
 
 /// 置換の偶奇。番号の大小が、位置の順と逆になっている組の数で求める。
 fn is_odd(cubies: &[Cubie]) -> bool {
-    let inversions = (0..cubies.len())
-        .flat_map(|j| (0..j).map(move |i| (i, j)))
-        .filter(|&(i, j)| cubies[i].number > cubies[j].number)
-        .count();
-    inversions % 2 == 1
+    let mut odd = false;
+    for j in 0..cubies.len() {
+        for i in 0..j {
+            odd ^= cubies[i].number > cubies[j].number;
+        }
+    }
+    odd
 }
 
 /// 位置の順に、番号と向きをスロットに詰める。`number_bits` の意味は、`paint` と同じである。
 fn word_of(cubies: &[Cubie], number_bits: u32) -> u64 {
-    cubies
-        .iter()
-        .zip(SLOT_SHIFTS)
-        .map(|(cubie, shift)| ((cubie.orientation << number_bits | cubie.number) as u64) << shift)
-        .sum()
+    let mut word = 0;
+    for (position, cubie) in cubies.iter().enumerate() {
+        let slot = cubie.orientation << number_bits | cubie.number;
+        word |= (slot as u64) << SLOT_SHIFTS[position];
+    }
+    word
 }
 
 impl State {
@@ -140,9 +173,13 @@ impl State {
         let colors: &Colors = facelets.as_bytes().try_into().ok()?;
         let corners = read_cubies(colors, &CORNER_PLACES)?;
         let edges = read_cubies(colors, &EDGE_PLACES)?;
-        // センターに続けて、正当性条件の 1 から 5 を順に確かめる。
-        let is_valid = (0..FACE_COUNT).all(|face| shows(colors, (face, CENTER), face))
-            && is_permutation(&corners)
+        for face in 0..FACE_COUNT {
+            if !shows(colors, (face, CENTER), face) {
+                return None;
+            }
+        }
+        // 正当性条件の 1 から 5 を順に確かめる。
+        let is_valid = is_permutation(&corners)
             && is_permutation(&edges)
             && orientation_sum(&corners).is_multiple_of(3)
             && orientation_sum(&edges).is_multiple_of(2)
