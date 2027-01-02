@@ -202,6 +202,7 @@ const WASM_PKG_KOCIEMBA = "src/solvers/step5-wasm/pkg-kociemba/solver_wasm.js";
 // 計画にない step。step の規則がディレクトリ名に依存しないことを確かめる。
 const NEW_STEP_ENTRY = "src/solvers/step99-not-planned/index.ts";
 const NEW_STEP_INTERNAL = "src/solvers/step99-not-planned/to.ts";
+const KOCIEMBA = "src/solvers/kociemba/to.ts";
 const BENCH = "src/bench/to.ts";
 // src/workers/ の直下は計測用、solver-scanner/ は解法用である。
 const BENCH_PROTOCOL = "src/workers/protocol.ts";
@@ -232,6 +233,7 @@ const MODULES = [
 	WASM_PKG_KOCIEMBA,
 	NEW_STEP_ENTRY,
 	NEW_STEP_INTERNAL,
+	KOCIEMBA,
 	BENCH,
 	BENCH_PROTOCOL,
 	BENCH_CLIENT,
@@ -267,6 +269,7 @@ const STEP_ENTRIES = [STEP1_ENTRY, STEP5_ENTRY, NEW_STEP_ENTRY];
  */
 const RESTRICTED_TARGETS: Readonly<Record<string, string>> = {
 	[CUBE_INPUT]: "B-13",
+	[KOCIEMBA]: "B-23",
 	[UI_BENCHMARK_LAB]: "B-77",
 	[UI_SOLVER_SCANNER]: "B-77",
 	[SOLVER_PROTOCOL]: "B-78",
@@ -322,7 +325,12 @@ const ROWS: Row[] = [
 		allowed: [DOMAIN, NEW_STEP_ENTRY, NEW_STEP_INTERNAL],
 		rowId: "B-21",
 	},
-	{ from: SOLVERS_INDEX, allowed: [DOMAIN, ...STEP_ENTRIES] },
+	{
+		from: "src/solvers/kociemba/from.ts",
+		allowed: [DOMAIN, KOCIEMBA],
+		rowId: "B-23",
+	},
+	{ from: SOLVERS_INDEX, allowed: [DOMAIN, ...STEP_ENTRIES, KOCIEMBA] },
 	{
 		from: "src/bench/from.ts",
 		allowed: [DOMAIN, SOLVERS_INDEX, ...STEP_ENTRIES, BENCH],
@@ -502,6 +510,7 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-00", "src/domain/a.ts", BENCH],
 			["B-00", "src/unknown/a.ts", DOMAIN],
 			["B-00", "src/solvers/shared.ts", DOMAIN],
+			["B-00", "src/solvers/kociemba.ts", DOMAIN],
 			["B-00", "src/bench/e.ts", "src/unknown/to.ts"],
 			["B-00", "src/bench/view.tsx", DOMAIN],
 			["B-00", "src/bench/f.ts", "src/bench/to.tsx"],
@@ -533,6 +542,14 @@ const EXAMPLES: { id: string; from: string; code: string; to: string }[] = [
 			["B-21", "src/solvers/step99-not-planned/b.ts", BENCH],
 			["B-22", "src/bench/b.ts", STEP1_INTERNAL],
 			["B-22", "src/app/d.ts", NEW_STEP_INTERNAL],
+			["B-23", "src/solvers/kociemba/a.ts", STEP1_ENTRY],
+			["B-23", "src/solvers/kociemba/b.ts", SOLVERS_INDEX],
+			["B-23", "src/solvers/kociemba/c.ts", CUBE_INPUT],
+			["B-23", "src/solvers/kociemba/a.test.ts", STEP1_ENTRY],
+			["B-23", "src/solvers/step1-facelet/g.ts", KOCIEMBA],
+			["B-23", "src/bench/i.ts", KOCIEMBA],
+			["B-23", "src/workers/solver-scanner/e.ts", KOCIEMBA],
+			["B-23", "src/app/solver-scanner/h.ts", KOCIEMBA],
 			["B-30", "src/solvers/step1-facelet/d.ts", WASM_PKG],
 			["B-30", "src/solvers/step1-facelet/f.ts", WASM_PKG_KOCIEMBA],
 			["B-30", "src/bench/c.ts", WASM_PKG],
@@ -763,7 +780,7 @@ describe("終了コード", () => {
 
 describe("規則一覧（ARCHITECTURE.md 3.4）", () => {
 	it("すべての ID が設定にあり、違反例で検証されている", () => {
-		expect(documentedIds).toHaveLength(30);
+		expect(documentedIds).toHaveLength(31);
 		expect(ruleIds(valid.ruleNames).sort()).toEqual(documentedIds);
 		expect(ruleIds(EXAMPLES.map(({ id }) => id)).sort()).toEqual(documentedIds);
 	});

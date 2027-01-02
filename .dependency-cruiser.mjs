@@ -16,6 +16,8 @@ const STEP_ENTRY = "^src/solvers/step[^/]+/index\\.ts$";
 const OWN_STEP = "^src/solvers/$1/";
 // Wasm の生成物。pkg/ は計測用、pkg-kociemba/ は解法用のバイナリを持つ。
 const WASM_PKG = "^src/solvers/step5-wasm/pkg(-kociemba)?/";
+// TypeScript の 2-phase 解法のうち、step によらない部分。
+const KOCIEMBA = "^src/solvers/kociemba/";
 const BENCH = "^src/bench/";
 const WORKERS = "^src/workers/";
 // 直下は計測用（Benchmark Lab）、solver-scanner/ は解法用（3D Solver & Scanner）である。
@@ -118,9 +120,14 @@ const MATRIX = [
 	},
 	{ row: "step", from: { path: STEP }, allowed: [DOMAIN_SHARED, OWN_STEP] },
 	{
+		row: "kociemba",
+		from: { path: KOCIEMBA },
+		allowed: [DOMAIN_SHARED, KOCIEMBA],
+	},
+	{
 		row: "solvers-index",
 		from: { path: FROM_SOLVERS_INDEX },
-		allowed: [DOMAIN_SHARED, STEP_ENTRY, SOLVERS_INDEX],
+		allowed: [DOMAIN_SHARED, STEP_ENTRY, KOCIEMBA, SOLVERS_INDEX],
 	},
 	{
 		row: "bench",
@@ -315,6 +322,15 @@ const forbidden = [
 		"B-22-no-deep-import-into-solvers",
 		{ pathNot: ["^src/solvers/"] },
 		{ path: "^src/solvers/", pathNot: [SOLVERS_INDEX, STEP_ENTRY] },
+	),
+	...allowOnly("B-23-kociemba-imports-domain-shared-only", { path: KOCIEMBA }, [
+		DOMAIN_SHARED,
+		KOCIEMBA,
+	]),
+	forbid(
+		"B-23-kociemba-only-from-solvers-index",
+		{ pathNot: [KOCIEMBA, FROM_SOLVERS_INDEX] },
+		{ path: KOCIEMBA },
 	),
 	forbid(
 		"B-30-wasm-pkg-is-private",
