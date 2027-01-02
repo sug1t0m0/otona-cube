@@ -99,3 +99,17 @@ const LETTERS: Readonly<Record<Face, FaceName>> = {
 
 export const formatState = (state: State): FaceletString =>
 	toFaceletString(state.map((face) => LETTERS[face]).join(""));
+
+const FACES_BY_LETTER: ReadonlyMap<string, Face> = new Map(
+	Object.entries(FACES),
+);
+
+/** formatState の逆。どの入力もそのまま状態になり、到達できる状態かどうかは見ない。 */
+export const parseFacelets = (facelets: FaceletString): State =>
+	Array.from(facelets, (letter) => {
+		const face = FACES_BY_LETTER.get(letter);
+		if (face === undefined) {
+			throw new RangeError(`面の文字ではありません: ${letter}`);
+		}
+		return face;
+	});

@@ -3,10 +3,17 @@
 
 import type { TargetSolver } from "../../domain/contract.ts";
 import { toFaceletString } from "../../domain/facelet.ts";
-import { toCubeWords, toSearchResult, toU32 } from "./convert.ts";
+import type { StateSolver } from "../../domain/state-solver.ts";
+import {
+	toCubeWords,
+	toSearchResult,
+	toSolveResult,
+	toU32,
+} from "./convert.ts";
 import init, {
 	apply_moves,
 	apply_moves_to_words,
+	solve,
 	solve_iddfs,
 } from "./pkg/solver_wasm.js";
 
@@ -32,4 +39,17 @@ export const step5Wasm: TargetSolver = {
 		toSearchResult(solve_iddfs(scramble, toU32(maxDepth))),
 	applyMovesToWords: (moves, iterations) =>
 		toCubeWords(apply_moves_to_words(moves, toU32(iterations))),
+};
+
+/**
+ * 解法ソルバー。フェイスレット文字列の解釈と正当性検証は、Rust の engine が行う。
+ * 1 手深くなるごとに時間が約 13 倍になる探索なので、手数上限を小さくとどめる。
+ */
+export const step5WasmStateSolver: StateSolver = {
+	id: step5Wasm.id,
+	maxDepthLimit: 8,
+	defaultMaxDepth: 7,
+	prepare: step5Wasm.prepare,
+	solve: (facelets, maxDepth) =>
+		toSolveResult(solve(facelets, toU32(maxDepth))),
 };

@@ -9,8 +9,8 @@ use tables::{MOVE_TABLES, MoveTable, SLOT_SHIFTS};
 
 /// 2 つのワード。位置 i の番号と向きは、bit 5i から始まる 5 bit のスロットに入る。
 ///
-/// 完成状態から `apply_move` で作った値は、常に正準である。各スロットに 0..31 の値を
-/// 重ならないように書くだけなので、値は 2^60 未満に収まり、64bit からあふれるビットはない。
+/// 完成状態から `apply_move` で作った値と、`from_facelets` が返す値は、常に正準である。各スロットに
+/// 0..31 の値を重ならないように書くだけなので、値は 2^60 未満に収まり、64bit からあふれるビットはない。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State {
     /// コーナー 8 個。スロットの下位 3 bit が番号、上位 2 bit が向き。

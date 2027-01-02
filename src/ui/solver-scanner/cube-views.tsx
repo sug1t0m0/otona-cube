@@ -31,23 +31,23 @@ const describeHold = (side: Side, turn: ViewTurn): string => {
 	return `中央の色が、上は${top}、右下は${right}、左下は${left}に見える向きで持つ。`;
 };
 
-type CubeViewsProps = DiagonalViewProps & {
+type DisplayProps = {
 	readonly display: Display;
 	readonly dispatch: (action: DisplayAction) => void;
 };
 
-export function CubeViews({ display, dispatch, ...viewProps }: CubeViewsProps) {
-	const { layout, turns } = display;
+/** 図の見出しと、表側と裏側の切り替え。図の列が狭くても 1 行で収まるよう、図とは別に置く。 */
+export function CubeViewsHeader({ display, dispatch }: DisplayProps) {
 	return (
-		<section aria-labelledby="cube-views-title">
+		<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
 			<h3 id="cube-views-title" className="font-bold">
 				キューブの図
 			</h3>
-			<div className="mt-2 flex flex-wrap gap-2">
+			<div className="flex flex-wrap gap-2">
 				{LAYOUTS.map((choice) => (
 					<Button
 						key={choice.layout}
-						pressed={choice.layout === layout}
+						pressed={choice.layout === display.layout}
 						onClick={() =>
 							dispatch({ kind: "layout-chosen", layout: choice.layout })
 						}
@@ -56,8 +56,20 @@ export function CubeViews({ display, dispatch, ...viewProps }: CubeViewsProps) {
 					</Button>
 				))}
 			</div>
+		</div>
+	);
+}
+
+export function CubeViews({
+	display,
+	dispatch,
+	...viewProps
+}: DiagonalViewProps & DisplayProps) {
+	const { layout, turns } = display;
+	return (
+		<section aria-labelledby="cube-views-title">
 			<div
-				className={`mt-3 grid gap-6 ${
+				className={`grid gap-6 ${
 					layout === "both"
 						? "sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2"
 						: ""
@@ -65,13 +77,13 @@ export function CubeViews({ display, dispatch, ...viewProps }: CubeViewsProps) {
 			>
 				{visibleSides(layout).map((side) => (
 					<section key={side} aria-labelledby={`cube-view-${side}`}>
-						<h4 id={`cube-view-${side}`} className="font-bold text-sm">
+						<h4 id={`cube-view-${side}`} className="mb-2 font-bold text-sm">
 							{SIDE_LABELS[side]}
 						</h4>
-						<p className="mt-1 mb-2 text-slate-600 text-xs">
+						<DiagonalView side={side} turn={turns[side]} {...viewProps} />
+						<p className="mt-2 text-slate-600 text-xs">
 							{describeHold(side, turns[side])}
 						</p>
-						<DiagonalView side={side} turn={turns[side]} {...viewProps} />
 						<div className="mt-2 flex flex-wrap justify-center gap-2">
 							<Button
 								onClick={() =>

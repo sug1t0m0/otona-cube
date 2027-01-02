@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isFaceletString, SOLVED_FACELETS } from "../facelet.ts";
 import { FACE_NAMES } from "../move.ts";
-import { ROTATION_VECTORS } from "../vectors.ts";
+import type { ValidityCondition } from "../vectors.ts";
+import { INVALID_STATE_VECTORS, ROTATION_VECTORS } from "../vectors.ts";
 import { clearColor, createInput, setColor } from "./edit.ts";
 import { confirmInput, inspectInput } from "./inspect.ts";
 import type { CheckId, CheckStatus, CubeInput } from "./model.ts";
@@ -131,6 +132,55 @@ describe.each(ROTATION_VECTORS)(
 		});
 	},
 );
+
+// Rust の engine の検査と一致することは、同じベクタとの照合で確かめる（ARCHITECTURE.md 3.7）。
+describe("正当性のテストベクタ", () => {
+	// センターは入力できないので、センターのベクタは対象にしない。
+	const invalidVectors = INVALID_STATE_VECTORS.flatMap(
+		({ violates, ...vector }) =>
+			violates === "center" ? [] : [{ ...vector, violates }],
+	);
+
+	/** 条件に当たる検査の項目（ARCHITECTURE.md 4.4）。 */
+	const CHECKS_BY_CONDITION: Readonly<
+		Record<ValidityCondition, readonly CheckId[]>
+	> = {
+		1: ["color-count", "pieces"],
+		2: ["color-count", "pieces"],
+		3: ["corner-orientation"],
+		4: ["edge-orientation"],
+		5: ["permutation-parity"],
+	};
+
+	it("正当の 10 本と不正の 8 本を対象にする", () => {
+		expect(ROTATION_VECTORS).toHaveLength(10);
+		expect(invalidVectors).toHaveLength(8);
+	});
+
+	it.each(ROTATION_VECTORS)("正当:「$scramble」を確定する", ({ facelets }) => {
+		expect(confirmInput(inputFrom(facelets))).toBe(facelets);
+	});
+
+	it.each(invalidVectors)(
+		"不正: $description は、条件 $violates に当たる項目だけを満たさず、確定しない",
+		({ violates, hasUnknownPiece, facelets }) => {
+			const input = inputFrom(facelets);
+			const violated = inspectInput(input).checks.filter(
+				({ status }) => status === "violated",
+			);
+			expect(violated).not.toHaveLength(0);
+			expect(CHECKS_BY_CONDITION[violates]).toEqual(
+				expect.arrayContaining(violated.map(({ id }) => id)),
+			);
+			expect(
+				violated
+					.flatMap(({ conflicts }) => conflicts)
+					.some(({ kind }) => kind === "unknown-piece"),
+			).toBe(hasUnknownPiece);
+			expect(confirmInput(input)).toBeNull();
+		},
+	);
+});
 
 describe("違反の組み合わせ", () => {
 	const [cornerA = [], cornerB = []] = cornerCells;

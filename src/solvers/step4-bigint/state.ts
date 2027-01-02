@@ -41,7 +41,7 @@ export const SLOT_SHIFTS: readonly bigint[] = [
 ];
 
 /** 位置の順に並べたスロットの値を、上の位置から詰める。32 を掛けるのは、5 bit の左シフトに当たる。 */
-const pack = (slots: readonly bigint[]): bigint =>
+export const pack = (slots: readonly bigint[]): bigint =>
 	slots.reduceRight((word, slot) => word * 32n + slot, 0n);
 
 /** 完成状態。向きがすべて 0 なので、スロットの値は位置の番号と等しい。 */

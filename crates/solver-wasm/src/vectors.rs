@@ -1,4 +1,4 @@
-//! テストで使う期待値。値の規範は、ARCHITECTURE.md の 4.3、4.5 と、docs/experiments/README.md の 3.2、4.2、4.4 である。
+//! テストで使う期待値。値の規範は、ARCHITECTURE.md の 4.3、4.4、4.5 と、docs/experiments/README.md の 3.2、4.2、4.4 である。
 
 use crate::moves::{B, D, F, L, R, U, move_of};
 
@@ -98,6 +98,46 @@ pub const ROTATIONS: [RotationVector; 10] = [
         corners: 0x0000_0039_8A41_8820,
         edges: 0x0DEB_38BD_AB49_CA30,
     },
+];
+
+/// 不正な状態の、内容とフェイスレット文字列。どれも、完成状態の 1 か所だけを変えたものである。
+pub const INVALID_STATES: [(&str, &str); 9] = [
+    (
+        "コーナー 1 個をねじる（URF の向きを 1 にする）",
+        "UUUUUUUUFURRRRRRRRFFRFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+    ),
+    (
+        "エッジ 1 個を反転する（UF の向きを 1 にする）",
+        "UUUUUUUFURRRRRRRRRFUFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+    ),
+    (
+        "コーナー 2 個を入れ替える（URF と UFL）",
+        "UUUUUUUUUFRRRRRRRRRFLFFFFFFDDDDDDDDDLLFLLLLLLBBBBBBBBB",
+    ),
+    (
+        "エッジ 2 個を入れ替える（UR と UF）",
+        "UUUUUUUUURFRRRRRRRFRFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+    ),
+    (
+        "同じコーナーが 2 つある（UFL の位置にも URF を置く）",
+        "UUUUUUUUURRRRRRRRRRFFFFFFFFDDDDDDDDDLLFLLLLLLBBBBBBBBB",
+    ),
+    (
+        "同じエッジが 2 つある（UF の位置にも UR を置く）",
+        "UUUUUUUUURRRRRRRRRFRFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+    ),
+    (
+        "コーナーの配色の順が逆である（R1 と F3 のステッカーを貼り替える）",
+        "UUUUUUUUUFRRRRRRRRFFRFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+    ),
+    (
+        "実在しない色の組のエッジがある（F2 と D2 のステッカーを貼り替える）",
+        "UUUUUUUUURRRRRRRRRFDFFFFFFFDFDDDDDDDLLLLLLLLLBBBBBBBBB",
+    ),
+    (
+        "センターが面の文字と違う（U5 と D5 のステッカーを貼り替える）",
+        "UUUUDUUUURRRRRRRRRFFFFFFFFFDDDDUDDDDLLLLLLLLLBBBBBBBBB",
+    ),
 ];
 
 /// 完成状態に戻る列と、反復回数。残りの 18 本（手と逆手の 2 手）は、engine のテストが作る。

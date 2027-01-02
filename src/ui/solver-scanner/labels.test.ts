@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Conflict } from "../../domain/cube-input/model.ts";
 import { CELLS } from "../../domain/cube-input/model.ts";
-import { FACE_NAMES } from "../../domain/move.ts";
-import { COLORS, cellName, cellNames, describeConflict } from "./labels.ts";
+import { FACE_NAMES, MOVES } from "../../domain/move.ts";
+import {
+	COLORS,
+	cellName,
+	cellNames,
+	describeConflict,
+	describeMove,
+} from "./labels.ts";
 
 describe("表示の文言", () => {
 	it("面と色の対応は、U 白、R 赤、F 緑、D 黄、L 橙、B 青である", () => {
@@ -66,5 +72,15 @@ describe("表示の文言", () => {
 		],
 	])("矛盾の理由を日本語にする: %s", (text, conflict) => {
 		expect(describeConflict(conflict)).toBe(text);
+	});
+
+	it("18 種の回転を、回転記号、回す面、向きと角度で表す", () => {
+		expect(Object.values(MOVES).map(describeMove)).toStrictEqual(
+			FACE_NAMES.flatMap((face) => [
+				{ name: face, face, turn: "時計回りに 90°" },
+				{ name: `${face}2`, face, turn: "180°" },
+				{ name: `${face}'`, face, turn: "反時計回りに 90°" },
+			]),
+		);
 	});
 });
