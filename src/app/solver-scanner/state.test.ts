@@ -231,31 +231,27 @@ const paintAll = (facelets: string): readonly SolverScannerAction[] =>
 	);
 
 describe("解法", () => {
-	const SHALLOW: StateSolverInfo = {
-		id: "shallow",
+	const FIRST: StateSolverInfo = {
+		id: "first",
 		maxDepthLimit: 3,
 		defaultMaxDepth: 2,
 	};
-	const DEEP: StateSolverInfo = {
-		id: "deep",
+	const SECOND: StateSolverInfo = {
+		id: "second",
 		maxDepthLimit: 12,
 		defaultMaxDepth: 9,
 	};
-	const SOLVERS = [SHALLOW, DEEP];
+	const SOLVERS = [FIRST, SECOND];
 	/** 一覧の先頭ではない解法ソルバーを、既定にした応答。 */
 	const LOADED: SolverScannerAction = {
 		kind: "solvers-loaded",
 		solvers: SOLVERS,
-		defaultSolverId: "deep",
+		defaultSolverId: "second",
 	};
 	const START: SolverScannerAction = { kind: "solve-started" };
 	const choose = (solverId: string): SolverScannerAction => ({
 		kind: "solver-chosen",
 		solverId,
-	});
-	const limit = (maxDepth: number): SolverScannerAction => ({
-		kind: "max-depth-chosen",
-		maxDepth,
 	});
 	const end = (outcome: SolveOutcome): SolverScannerAction => ({
 		kind: "solve-ended",
@@ -269,21 +265,20 @@ describe("解法", () => {
 	const running = after([START], ready);
 	const finished = after([NOT_FOUND], running);
 
-	describe("解法ソルバーと手数上限の選択", () => {
+	describe("解法ソルバーの選択", () => {
 		it("最初は一覧を取得していて、まだ実行していない", () => {
 			expect(INITIAL_STATE.selection).toStrictEqual({ kind: "loading" });
 			expect(INITIAL_STATE.run).toStrictEqual({ kind: "idle" });
 		});
 
-		it.each([SHALLOW, DEEP])(
-			"一覧が届くと、位置によらず、応答が示す既定の解法ソルバーと、その既定値を選ぶ: $id",
+		it.each([FIRST, SECOND])(
+			"一覧が届くと、位置によらず、応答が示す既定の解法ソルバーを選ぶ: $id",
 			(solver) => {
 				const state = after([{ ...LOADED, defaultSolverId: solver.id }]);
 				expect(state.selection).toStrictEqual({
 					kind: "ready",
 					solvers: SOLVERS,
 					solver,
-					maxDepth: solver.defaultMaxDepth,
 				});
 			},
 		);
@@ -300,41 +295,27 @@ describe("解法", () => {
 			});
 		});
 
-		it("選び直すと、手数上限が、選んだ解法ソルバーの既定値になる", () => {
-			const state = after([LOADED, limit(12), choose("shallow")]);
-			expect(state.selection).toMatchObject({ solver: SHALLOW, maxDepth: 2 });
-			expect(after([choose("deep")], state).selection).toMatchObject({
-				solver: DEEP,
-				maxDepth: 9,
+		it("一覧の中の、別の解法ソルバーを選び直せる", () => {
+			const state = after([choose("first")], ready);
+			expect(state.selection).toMatchObject({ solver: FIRST });
+			expect(after([choose("second")], state).selection).toMatchObject({
+				solver: SECOND,
 			});
 		});
 
-		it("手数上限は、0 から、選んだ解法ソルバーの最大値までの整数だけを受け付ける", () => {
-			const state = after([choose("shallow")], ready);
-			for (const maxDepth of [0, 1, 3]) {
-				expect(after([limit(maxDepth)], state).selection).toMatchObject({
-					solver: SHALLOW,
-					maxDepth,
-				});
-			}
-			for (const maxDepth of [-1, 4, 12, 1.5, Number.NaN]) {
-				expect(after([limit(maxDepth)], state)).toBe(state);
-			}
-		});
-
 		it("一覧がないときと、一覧にない解法ソルバーでは、選択を変えない", () => {
-			expect(after([choose("deep"), limit(1)])).toBe(INITIAL_STATE);
+			expect(after([choose("second")])).toBe(INITIAL_STATE);
 			expect(after([choose("none")], ready)).toStrictEqual(ready);
 		});
 	});
 
 	describe("実行", () => {
-		it("確定した初期状態を、選んだ解法ソルバーと手数上限で解き始める", () => {
-			expect(after([limit(4), START], ready).run).toStrictEqual({
+		it("確定した初期状態を、選んだ解法ソルバーと、その手数上限の既定値で解き始める", () => {
+			expect(after([choose("first"), START], ready).run).toStrictEqual({
 				kind: "running",
-				solverId: "deep",
+				solverId: "first",
 				facelets: SOLVED_FACELETS,
-				maxDepth: 4,
+				maxDepth: 2,
 			});
 		});
 
@@ -359,8 +340,7 @@ describe("解法", () => {
 			["取り消す", UNDO],
 			["初期状態に戻す", RESET],
 			["絞り込みを解除する", RELEASE],
-			["解法ソルバーを選び直す", choose("shallow")],
-			["手数上限を変える", limit(1)],
+			["解法ソルバーを選び直す", choose("first")],
 			["重ねて実行する", START],
 		])("実行中は受け付けない: %s", (_, action) => {
 			expect(after([action], running)).toBe(running);
@@ -389,10 +369,10 @@ describe("解法", () => {
 			{ kind: "solver-failed", message: "計算できません" },
 			{ kind: "failed", message: "応答がありません" },
 			{ kind: "aborted" },
-		])("終わり方を、使った設定とともに残す: $kind", (outcome) => {
+		])("終わり方を、使った解法ソルバーとともに残す: $kind", (outcome) => {
 			expect(after([end(outcome)], running)).toStrictEqual({
 				...running,
-				run: { kind: "finished", solverId: "deep", maxDepth: 9, outcome },
+				run: { kind: "finished", solverId: "second", outcome },
 			});
 		});
 
@@ -403,12 +383,11 @@ describe("解法", () => {
 		});
 
 		it("終わった後は、選択を変えても結果を残し、もう一度実行できる", () => {
-			const changed = after([choose("shallow"), limit(1)], finished);
+			const changed = after([choose("first")], finished);
 			expect(changed.run).toBe(finished.run);
 			expect(after([START], changed).run).toMatchObject({
 				kind: "running",
-				solverId: "shallow",
-				maxDepth: 1,
+				solverId: "first",
 			});
 		});
 	});

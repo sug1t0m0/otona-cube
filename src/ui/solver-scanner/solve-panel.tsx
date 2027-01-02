@@ -1,4 +1,4 @@
-// 確定した初期状態を解く欄。解法ソルバーと手数上限を選び、実行と中止を親へ伝える。
+// 確定した初期状態を解く欄。解法ソルバーを選び、実行と中止を親へ伝える。
 
 import type { StateSolverInfo } from "../../domain/state-solver.ts";
 import { Button } from "./button.tsx";
@@ -9,21 +9,18 @@ export type SolveProps = {
 	readonly selection: SolverSelection;
 	readonly run: SolveRun;
 	readonly onChooseSolver: (solver: StateSolverInfo) => void;
-	readonly onChooseMaxDepth: (maxDepth: number) => void;
 	readonly onRun: () => void;
 	readonly onAbort: () => void;
 };
 
-type SelectionFieldsProps = Pick<
-	SolveProps,
-	"selection" | "onChooseSolver" | "onChooseMaxDepth"
-> & { readonly locked: boolean };
+type SelectionFieldsProps = Pick<SolveProps, "selection" | "onChooseSolver"> & {
+	readonly locked: boolean;
+};
 
 function SelectionFields({
 	selection,
 	locked,
 	onChooseSolver,
-	onChooseMaxDepth,
 }: SelectionFieldsProps) {
 	switch (selection.kind) {
 		case "loading":
@@ -38,48 +35,24 @@ function SelectionFields({
 				</div>
 			);
 		case "ready": {
-			const { solvers, solver, maxDepth } = selection;
-			const depths = Array.from(
-				{ length: solver.maxDepthLimit + 1 },
-				(_, depth) => depth,
-			);
+			const { solvers, solver } = selection;
 			return (
-				<>
-					<fieldset className="min-w-0 rounded-lg border border-slate-300 p-3">
-						<legend className="px-1 font-bold text-sm">解法ソルバー</legend>
-						{solvers.map((choice) => (
-							<label
-								key={choice.id}
-								className="flex min-h-11 items-center gap-3"
-							>
-								<input
-									type="radio"
-									name="state-solver"
-									className="size-5 shrink-0"
-									disabled={locked}
-									checked={choice.id === solver.id}
-									onChange={() => onChooseSolver(choice)}
-								/>
-								<span className="break-all font-mono text-sm">{choice.id}</span>
-							</label>
-						))}
-					</fieldset>
-					<label className="mt-3 flex min-h-11 items-center gap-3 text-sm">
-						手数上限
-						<select
-							className="min-h-11 rounded-md border border-slate-400 bg-white px-3 disabled:opacity-40"
-							disabled={locked}
-							value={maxDepth}
-							onChange={(event) => onChooseMaxDepth(Number(event.target.value))}
-						>
-							{depths.map((depth) => (
-								<option key={depth} value={depth}>
-									{depth} 手
-								</option>
-							))}
-						</select>
-					</label>
-				</>
+				<fieldset className="min-w-0 rounded-lg border border-slate-300 p-3">
+					<legend className="px-1 font-bold text-sm">解法ソルバー</legend>
+					{solvers.map((choice) => (
+						<label key={choice.id} className="flex min-h-11 items-center gap-3">
+							<input
+								type="radio"
+								name="state-solver"
+								className="size-5 shrink-0"
+								disabled={locked}
+								checked={choice.id === solver.id}
+								onChange={() => onChooseSolver(choice)}
+							/>
+							<span className="break-all font-mono text-sm">{choice.id}</span>
+						</label>
+					))}
+				</fieldset>
 			);
 		}
 	}
@@ -95,7 +68,6 @@ export function SolvePanel({
 	selection,
 	run,
 	onChooseSolver,
-	onChooseMaxDepth,
 	onRun,
 	onAbort,
 }: SolvePanelProps) {
@@ -111,7 +83,6 @@ export function SolvePanel({
 						selection={selection}
 						locked={running}
 						onChooseSolver={onChooseSolver}
-						onChooseMaxDepth={onChooseMaxDepth}
 					/>
 					<div className="mt-3 flex flex-wrap gap-2">
 						<Button

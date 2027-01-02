@@ -29,6 +29,7 @@ export type RunningSolve = {
 	readonly kind: "running";
 	readonly solverId: string;
 	readonly facelets: FaceletString;
+	/** 解法の契約が手数上限を入力に取る間だけ持つ。利用者には選ばせず、解法ソルバーの既定値を渡す。 */
 	readonly maxDepth: number;
 };
 
@@ -62,7 +63,6 @@ export type SolverScannerAction =
 	  }
 	| { readonly kind: "solvers-failed"; readonly message: string }
 	| { readonly kind: "solver-chosen"; readonly solverId: string }
-	| { readonly kind: "max-depth-chosen"; readonly maxDepth: number }
 	| { readonly kind: "solve-started" }
 	/** 実行が終わったか、利用者が中止した。 */
 	| { readonly kind: "solve-ended"; readonly outcome: SolveOutcome };
@@ -129,15 +129,13 @@ const edit = (
 	}
 };
 
-/** solverId の解法ソルバーを選び、手数上限をその既定値にする。一覧になければ null を返す。 */
+/** solverId の解法ソルバーを選ぶ。一覧になければ null を返す。 */
 const select = (
 	solvers: readonly StateSolverInfo[],
 	solverId: string,
 ): SolverSelection | null => {
 	const solver = solvers.find(({ id }) => id === solverId);
-	return solver === undefined
-		? null
-		: { kind: "ready", solvers, solver, maxDepth: solver.defaultMaxDepth };
+	return solver === undefined ? null : { kind: "ready", solvers, solver };
 };
 
 /** 実行を始める。初期状態が確定していないか、一覧がなければ、何もしない。 */
@@ -147,10 +145,15 @@ const start = (state: SolverScannerState): SolverScannerState => {
 	if (facelets === null || selection.kind !== "ready") {
 		return state;
 	}
-	const { solver, maxDepth } = selection;
+	const { id, defaultMaxDepth } = selection.solver;
 	return {
 		...state,
-		run: { kind: "running", solverId: solver.id, facelets, maxDepth },
+		run: {
+			kind: "running",
+			solverId: id,
+			facelets,
+			maxDepth: defaultMaxDepth,
+		},
 	};
 };
 
@@ -197,16 +200,6 @@ export const reduce = (
 						...state,
 						selection: select(selection.solvers, action.solverId) ?? selection,
 					};
-		case "max-depth-chosen": {
-			const { maxDepth } = action;
-			return running ||
-				selection.kind !== "ready" ||
-				!Number.isInteger(maxDepth) ||
-				maxDepth < 0 ||
-				maxDepth > selection.solver.maxDepthLimit
-				? state
-				: { ...state, selection: { ...selection, maxDepth } };
-		}
 		case "solve-started":
 			return running ? state : start(state);
 		case "solve-ended":
@@ -216,7 +209,6 @@ export const reduce = (
 						run: {
 							kind: "finished",
 							solverId: run.solverId,
-							maxDepth: run.maxDepth,
 							outcome: action.outcome,
 						},
 					}

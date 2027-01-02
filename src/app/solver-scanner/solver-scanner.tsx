@@ -48,8 +48,6 @@ export function SolverScanner({
 				run,
 				onChooseSolver: ({ id }) =>
 					dispatch({ kind: "solver-chosen", solverId: id }),
-				onChooseMaxDepth: (maxDepth) =>
-					dispatch({ kind: "max-depth-chosen", maxDepth }),
 				onRun: () => dispatch({ kind: "solve-started" }),
 				onAbort: () =>
 					dispatch({ kind: "solve-ended", outcome: { kind: "aborted" } }),

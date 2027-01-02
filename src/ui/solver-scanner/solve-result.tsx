@@ -77,7 +77,7 @@ function Steps({ solution }: { readonly solution: MoveSequence }) {
 	);
 }
 
-function Finished({ solverId, maxDepth, outcome }: FinishedRun) {
+function Finished({ solverId, outcome }: FinishedRun) {
 	return (
 		<>
 			{"message" in outcome && (
@@ -86,8 +86,6 @@ function Finished({ solverId, maxDepth, outcome }: FinishedRun) {
 			<dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
 				<dt>解法ソルバー</dt>
 				<dd className="break-all font-mono">{solverId}</dd>
-				<dt>手数上限</dt>
-				<dd>{maxDepth} 手</dd>
 				{outcome.kind === "solved" && (
 					<>
 						<dt>総手数（HTM）</dt>
@@ -107,9 +105,9 @@ const statusText = (run: SolveRun): string => {
 		case "idle":
 			return "実行すると、ここに結果を出す。";
 		case "running":
-			return "実行中。終わるか中止するまで、色の入力と設定は変えられない。";
+			return "実行中。終わるか中止するまで、色の入力と解法ソルバーは変えられない。";
 		case "finished":
-			return describeOutcome(run.outcome, run.maxDepth);
+			return describeOutcome(run.outcome);
 	}
 };
 

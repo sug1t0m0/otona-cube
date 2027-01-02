@@ -14,8 +14,6 @@ export type SolverSelection =
 			readonly solvers: readonly StateSolverInfo[];
 			/** 選んでいる解法ソルバー。solvers の中の 1 つ。 */
 			readonly solver: StateSolverInfo;
-			/** 0 以上で、solver の最大値以下の整数。 */
-			readonly maxDepth: number;
 	  };
 
 /** 実行の終わり方。 */
@@ -27,11 +25,10 @@ export type SolveOutcome =
 	| { readonly kind: "failed"; readonly message: string }
 	| { readonly kind: "aborted" };
 
-/** 終わった実行。使った設定を持つので、後から選択を変えても、表示は変わらない。 */
+/** 終わった実行。使った解法ソルバーを持つので、後から選択を変えても、表示は変わらない。 */
 export type FinishedRun = {
 	readonly kind: "finished";
 	readonly solverId: string;
-	readonly maxDepth: number;
 	readonly outcome: SolveOutcome;
 };
 

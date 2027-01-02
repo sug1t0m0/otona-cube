@@ -157,17 +157,14 @@ export const describeMove = (move: MoveId): MoveLabels => ({
 });
 
 /** 実行の終わり方。失敗のメッセージは含めない。 */
-export const describeOutcome = (
-	outcome: SolveOutcome,
-	maxDepth: number,
-): string => {
+export const describeOutcome = (outcome: SolveOutcome): string => {
 	switch (outcome.kind) {
 		case "solved":
 			return outcome.solution.length === 0
 				? "すでに完成していて、回す手がない。"
 				: `${outcome.solution.length} 手で解けた。`;
 		case "not-found":
-			return `手数上限の ${maxDepth} 手までに、解が見つからなかった。`;
+			return "解が見つからなかった。";
 		case "invalid-input":
 			return "入力が不正である。正しいキューブを回しても作れない状態だと、解法ソルバーが判定した。";
 		case "solver-failed":

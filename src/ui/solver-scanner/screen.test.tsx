@@ -96,7 +96,6 @@ const solveOf = (change: Partial<SolveProps> = {}): SolveProps => ({
 	selection: { kind: "loading" },
 	run: { kind: "idle" },
 	onChooseSolver: () => {},
-	onChooseMaxDepth: () => {},
 	onRun: () => {},
 	onAbort: () => {},
 	...change,
@@ -230,40 +229,20 @@ const press = (tree: ReactNode, name: string): void => {
 	handler();
 };
 
-/** ラベルの付いた選択欄を、名前で選んで、値を変える。 */
-const choose = (tree: ReactNode, name: string, value: string): void => {
-	const handlers = elementsOf(tree)
-		.filter(({ type }) => type === "label")
-		.filter(({ props }) => textIn(props.children).startsWith(name))
-		.flatMap(({ props }) => elementsOf(props.children))
-		.filter(({ type, props }) => type === "select" && props.disabled !== true)
-		.map(({ props }) => props.onChange);
-	const [handler] = handlers;
-	if (handlers.length !== 1 || typeof handler !== "function") {
-		throw new Error(`選べる欄が 1 つではない: ${name}（${handlers.length}）`);
-	}
-	handler({ target: { value } });
-};
-
-/** 押すものの名前か、選択欄の名前とそこで選ぶ値。 */
-type Operation = string | readonly [name: string, value: string];
-
 /**
- * 画面を描画し、operations を順に行った後の HTML を返す。
+ * 画面を描画し、names の名前のものを順に押した後の HTML を返す。
  * 描画の途中で状態を更新すると、React はその場で描画し直す。これを使い、DOM なしで操作を確かめる。
  */
 const htmlAfter = (
-	operations: readonly Operation[],
+	names: readonly string[],
 	change: Partial<SolverScannerScreenProps> = {},
 ): string => {
-	const pending = [...operations];
+	const pending = [...names];
 	function Operated() {
 		const tree = SolverScannerScreen(propsOf(change));
-		const operation = pending.shift();
-		if (typeof operation === "string") {
-			press(tree, operation);
-		} else if (operation !== undefined) {
-			choose(tree, ...operation);
+		const name = pending.shift();
+		if (name !== undefined) {
+			press(tree, name);
 		}
 		return tree;
 	}
@@ -919,22 +898,21 @@ describe("フェイスレット文字列", () => {
 });
 
 describe("解法", () => {
-	const SHALLOW: StateSolverInfo = {
-		id: "shallow",
+	const FIRST: StateSolverInfo = {
+		id: "first",
 		maxDepthLimit: 3,
 		defaultMaxDepth: 2,
 	};
-	const DEEP: StateSolverInfo = {
-		id: "deep",
+	const SECOND: StateSolverInfo = {
+		id: "second",
 		maxDepthLimit: 12,
 		defaultMaxDepth: 9,
 	};
 	/** 一覧の先頭ではない解法ソルバーを選んでいる。 */
 	const READY: SolverSelection = {
 		kind: "ready",
-		solvers: [SHALLOW, DEEP],
-		solver: DEEP,
-		maxDepth: 9,
+		solvers: [FIRST, SECOND],
+		solver: SECOND,
 	};
 	const LOADING: SolverSelection = { kind: "loading" };
 	const UNAVAILABLE: SolverSelection = {
@@ -959,7 +937,6 @@ describe("解法", () => {
 	const finished = (outcome: SolveOutcome): SolveRun => ({
 		kind: "finished",
 		solverId: "used",
-		maxDepth: 5,
 		outcome,
 	});
 	const SOLVED = finished({ kind: "solved", solution: Uint8Array.of(0) });
@@ -979,8 +956,8 @@ describe("解法", () => {
 		return button.includes('disabled=""');
 	};
 
-	describe("解法ソルバーと手数上限の選択", () => {
-		it("一覧の順に並べ、渡された解法ソルバーと手数上限を、選んだ状態にする", () => {
+	describe("解法ソルバーの選択", () => {
+		it("一覧の順に並べ、渡された解法ソルバーを、選んだ状態にする", () => {
 			const html = htmlOf(confirmedWith());
 			const radios = [
 				...html.matchAll(
@@ -988,39 +965,21 @@ describe("解法", () => {
 				),
 			].map(([, attributes = "", id]) => [id, attributes.includes("checked")]);
 			expect(radios).toStrictEqual([
-				["shallow", false],
-				["deep", true],
-			]);
-			expect(html.match(/<option[^>]*selected=""[^>]*>[^<]*/g)).toStrictEqual([
-				'<option value="9" selected="">9 手',
+				["first", false],
+				["second", true],
 			]);
 		});
 
-		it.each([SHALLOW, DEEP])(
-			"手数上限は、0 から、選んだ解法ソルバーの最大値まで選べる: $maxDepthLimit",
-			(solver) => {
-				const html = htmlOf(
-					confirmedWith({ selection: { ...READY, solver, maxDepth: 0 } }),
-				);
-				const depths = [...html.matchAll(/<option value="(\d+)"/g)].map(
-					([, value]) => Number(value),
-				);
-				expect(depths).toStrictEqual([
-					...new Array(solver.maxDepthLimit + 1).keys(),
-				]);
-			},
-		);
+		it("手数上限を、入力させず、表示もしない", () => {
+			const html = htmlOf(confirmedWith());
+			expect(html).not.toContain("<select");
+			expect(textOf(html)).not.toContain("手数上限");
+		});
 
-		it("選んだ解法ソルバーと手数上限を、親へ伝える", () => {
+		it("選んだ解法ソルバーを、親へ伝える", () => {
 			const onChooseSolver = vi.fn<SolveProps["onChooseSolver"]>();
-			const onChooseMaxDepth = vi.fn<SolveProps["onChooseMaxDepth"]>();
-			const change = confirmedWith({ onChooseSolver, onChooseMaxDepth });
-			htmlAfter(["shallow"], change);
-			expect(onChooseSolver.mock.calls).toStrictEqual([[SHALLOW]]);
-			expect(onChooseMaxDepth).not.toHaveBeenCalled();
-			htmlAfter([["手数上限", "12"]], change);
-			expect(onChooseMaxDepth.mock.calls).toStrictEqual([[12]]);
-			expect(onChooseSolver).toHaveBeenCalledTimes(1);
+			htmlAfter(["first"], confirmedWith({ onChooseSolver }));
+			expect(onChooseSolver.mock.calls).toStrictEqual([[FIRST]]);
 		});
 
 		it("一覧の取得中と、取得できなかったときを区別して示し、選択の欄を出さない", () => {
@@ -1033,7 +992,7 @@ describe("解法", () => {
 			);
 			expect(failed).not.toContain("取得している");
 			for (const html of [loading, failed]) {
-				expect(html).not.toMatch(/type="radio"|<select/);
+				expect(html).not.toContain('type="radio"');
 			}
 		});
 	});
@@ -1082,7 +1041,7 @@ describe("解法", () => {
 	});
 
 	describe("実行中の入力", () => {
-		/** 実行中でなければ、色の入力も設定も、すべて変えられる画面。 */
+		/** 実行中でなければ、色の入力も解法ソルバーも、すべて変えられる画面。 */
 		const editable = (run: SolveRun): string =>
 			htmlOf({
 				...confirmedWith({ run }),
@@ -1091,15 +1050,11 @@ describe("解法", () => {
 				choices: SELECTABLE,
 				canUndo: true,
 			});
-		/** 操作できるものの名前か、選択欄なら種類。 */
+		/** 操作できるものの名前。 */
 		const enabledIn = (html: string): readonly string[] =>
-			[
-				...html.matchAll(
-					/<(button|input|select)([^>]*)>(?:<span[^>]*>)?([^<]*)/g,
-				),
-			]
-				.filter(([, , attributes = ""]) => !attributes.includes('disabled=""'))
-				.map(([, tag = "", , name = ""]) => (tag === "select" ? tag : name));
+			[...html.matchAll(/<(?:button|input)([^>]*)>(?:<span[^>]*>)?([^<]*)/g)]
+				.filter(([, attributes = ""]) => !attributes.includes('disabled=""'))
+				.map(([, , name = ""]) => name);
 		const palettePart = (html: string): string =>
 			/<section aria-labelledby="palette-title">.*?<\/section>/.exec(
 				html,
@@ -1117,7 +1072,7 @@ describe("解法", () => {
 			expect(enabledIn(palette)).toStrictEqual([]);
 		});
 
-		it("設定の変更と重ねての実行を受け付けず、中止だけができる", () => {
+		it("解法ソルバーの変更と重ねての実行を受け付けず、中止だけができる", () => {
 			expect(enabledIn(solvePart(editable(RUNNING)))).toStrictEqual(["中止"]);
 		});
 
@@ -1127,9 +1082,8 @@ describe("解法", () => {
 				const html = editable(run);
 				expect(enabledIn(palettePart(html))).toStrictEqual(EDITS);
 				expect(enabledIn(solvePart(html))).toStrictEqual([
-					"shallow",
-					"deep",
-					"select",
+					"first",
+					"second",
 					"実行",
 				]);
 				expect(html).not.toContain("解法の実行中は");
@@ -1148,16 +1102,16 @@ describe("解法", () => {
 	});
 
 	describe("結果", () => {
-		const USED = "|解法ソルバー|used|手数上限|5 手|";
+		const USED = "|解法ソルバー|used|";
 
 		it("実行する前と実行中は、状態だけを示す", () => {
 			expect(resultOf(IDLE)).toBe("|結果|実行すると、ここに結果を出す。|");
 			expect(resultOf(RUNNING)).toBe(
-				"|結果|実行中。終わるか中止するまで、色の入力と設定は変えられない。|",
+				"|結果|実行中。終わるか中止するまで、色の入力と解法ソルバーは変えられない。|",
 			);
 		});
 
-		it("解けたら、使った設定、総手数、持ち方、1 手ずつの一覧、1 行の表記を示す", () => {
+		it("解けたら、使った解法ソルバー、総手数、持ち方、1 手ずつの一覧、1 行の表記を示す", () => {
 			// R U2 F'
 			const solution = Uint8Array.of(3, 1, 8);
 			expect(resultOf(finished({ kind: "solved", solution }))).toBe(
@@ -1196,7 +1150,7 @@ describe("解法", () => {
 		});
 
 		it.each<[SolveOutcome, string]>([
-			[{ kind: "not-found" }, "|手数上限の 5 手までに、解が見つからなかった。"],
+			[{ kind: "not-found" }, "|解が見つからなかった。"],
 			[
 				{ kind: "invalid-input" },
 				"|入力が不正である。正しいキューブを回しても作れない状態だと、解法ソルバーが判定した。",
