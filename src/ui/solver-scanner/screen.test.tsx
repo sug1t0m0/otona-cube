@@ -546,6 +546,12 @@ describe("色の入力", () => {
 		expect(html).not.toContain("どの色も選べない");
 	});
 
+	it("マスを選んでいなければ、判定を受け取っていても、理由を出さない", () => {
+		const html = htmlOf({ selected: null, choices: ALL_BLOCKED });
+		expect(html).not.toContain("選べない色の理由");
+		expect(html).not.toContain("どの色も選べない");
+	});
+
 	it("絞り込みの間は、選べない色だけを押せなくし、色ごとの理由をすべて表示する", () => {
 		const choices = FACE_NAMES.map((color): ColorChoice => {
 			if (color === "U") {
@@ -728,6 +734,58 @@ describe("6 色すべてを選べないとき", () => {
 			["onNarrowingChange", true],
 		]);
 		expect(callsAfter("赤", false)).toStrictEqual([["onSetColor", "R"]]);
+	});
+});
+
+describe("図と色の入力の配置", () => {
+	/** 図と色の入力の並びを、並びの class、図の欄、色の入力の欄、並びより後に分ける。 */
+	const rowOf = (html: string) => {
+		const [, className = "", views = "", palette = "", rest = ""] =
+			/<div class="([^"]*)"><section aria-labelledby="cube-views-title">(.*)<\/section><section aria-labelledby="palette-title">(.*?)<\/section><\/div>(.*)$/.exec(
+				html,
+			) ?? [];
+		return { classNames: className.split(" "), views, palette, rest };
+	};
+	const stuck = {
+		input: inputOf({ 8: "U", 9: "D", 20: "R" }),
+		selected: 20,
+		choices: ALL_BLOCKED,
+		inspection: inspectionOf({ pieces: violated(UNKNOWN_PIECE) }),
+	} satisfies Partial<SolverScannerScreenProps>;
+
+	it.each(["front", "back", "both"] as const)(
+		"図の表示が %s のとき、図と色の入力を、画面の幅によらず左右に並べる",
+		(layout) => {
+			const { classNames, views, palette } = rowOf(
+				htmlOf({ initialDisplay: displayOf(layout) }),
+			);
+			expect(classNames).toContain("grid");
+			// 幅の条件（md: など）の付かない列の指定があるので、狭い幅でも縦に積まれない。
+			expect(
+				classNames.filter((name) => name.startsWith("grid-cols-")),
+			).toHaveLength(1);
+			expect(drawnCells(views)).toHaveLength(layout === "both" ? 54 : 27);
+			expect(drawnCells(palette)).toHaveLength(0);
+		},
+	);
+
+	it("色の入力の欄には、ボタンと短い案内だけを入れる", () => {
+		expect(textOf(rowOf(htmlOf(stuck)).palette)).toBe(
+			"|色の入力|白|赤|緑|黄|橙|青|選択中のマス: F3（赤）" +
+				"|未選択に戻す|取り消し（Undo）|初期状態に戻す|矛盾する色を選べないようにする（絞り込み）|",
+		);
+	});
+
+	it("選べないときの案内と理由、検査結果、フェイスレット文字列は、並びの外に、この順で出す", () => {
+		const { rest } = rowOf(htmlOf(stuck));
+		const positions = [
+			"どの色も選べない。",
+			"選べない色の理由",
+			"検査結果</h3>",
+			"フェイスレット文字列</h3>",
+		].map((text) => rest.indexOf(text));
+		expect(positions).not.toContain(-1);
+		expect(positions).toStrictEqual(positions.toSorted((a, b) => a - b));
 	});
 });
 
