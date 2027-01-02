@@ -11,6 +11,8 @@ export const SOLVER_IDS = [
 	"step4-bigint",
 	"step5-wasm",
 	"step6-typedarray",
+	"step7-packed32",
+	"step8-bitops",
 ] as const;
 export type SolverId = (typeof SOLVER_IDS)[number];
 

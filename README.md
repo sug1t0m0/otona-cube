@@ -1,8 +1,8 @@
 # otona-cube
 
-3×3×3 キューブの状態表現とソルバーを、TypeScript と Rust/Wasm の 6 通りの方法で実装し、ブラウザ上で同じ条件で比較するプロジェクトである。1 段階ごとに変数を 1 つだけ変え、速度の違いを V8 と WebAssembly の内部挙動から説明することを目指す。
+3×3×3 キューブの状態表現とソルバーを、TypeScript と Rust/Wasm の 8 通りの方法で実装し、ブラウザ上で同じ条件で比較するプロジェクトである。1 段階ごとに変数を 1 つだけ変え、速度の違いを V8 と WebAssembly の内部挙動から説明することを目指す。
 
-現在は、比較の土台と、6 つの Step のすべてを終えた段階である。全実装に共通の契約、計測と等価性検証のハーネス、Web Worker の配線、計測画面（Benchmark Lab）の最小の形、実験計画がある。Step 1（`step1-facelet`）、Step 2（`step2-cubie`）、Step 3（`step3-number-bug`）、Step 4（`step4-bigint`）、Step 5（`step5-wasm`）、Step 6（`step6-typedarray`）は実装を終え、計測値と考察を実験記録（[Step 1](docs/experiments/step1-facelet/README.md)、[Step 2](docs/experiments/step2-cubie/README.md)、[Step 3](docs/experiments/step3-number-bug/README.md)、[Step 4](docs/experiments/step4-bigint/README.md)、[Step 5](docs/experiments/step5-wasm/README.md)、[Step 6](docs/experiments/step6-typedarray/README.md)）にまとめた。Step 3 は、正しく動かないことを実証するための負の対照で、誤った結果を出すのが期待どおりの動作である。Benchmark Lab では、6 つのソルバーを同じ条件で計測し、結果を比較表示できる。
+現在は、比較の土台と、8 つの Step のうち Step 6 までを終えた段階である。全実装に共通の契約、計測と等価性検証のハーネス、Web Worker の配線、計測画面（Benchmark Lab）の最小の形、実験計画がある。Step 1（`step1-facelet`）、Step 2（`step2-cubie`）、Step 3（`step3-number-bug`）、Step 4（`step4-bigint`）、Step 5（`step5-wasm`）、Step 6（`step6-typedarray`）は実装を終え、計測値と考察を実験記録（[Step 1](docs/experiments/step1-facelet/README.md)、[Step 2](docs/experiments/step2-cubie/README.md)、[Step 3](docs/experiments/step3-number-bug/README.md)、[Step 4](docs/experiments/step4-bigint/README.md)、[Step 5](docs/experiments/step5-wasm/README.md)、[Step 6](docs/experiments/step6-typedarray/README.md)）にまとめた。Step 3 は、正しく動かないことを実証するための負の対照で、誤った結果を出すのが期待どおりの動作である。Benchmark Lab では、6 つのソルバーを同じ条件で計測し、結果を比較表示できる。Step 7（`step7-packed32`）と Step 8（`step8-bitops`）は、Step 6 の結果を受けて実験計画に加えた Step で、これから実装する（[docs/experiments/README.md の 2.1](docs/experiments/README.md#21-step-の構成)）。
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): ディレクトリ構成、依存境界、検証の前提となる仕様
 - [AGENTS.md](AGENTS.md): 開発に参加するエージェントの運用規約

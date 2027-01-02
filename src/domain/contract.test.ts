@@ -13,7 +13,7 @@ import type { FaceletString } from "./facelet.ts";
 import type { MoveSequence } from "./move.ts";
 
 describe("SOLVER_IDS", () => {
-	it("Phase 1 の 6 つの step を、番号順に並べる", () => {
+	it("Phase 1 の 8 つの step を、番号順に並べる", () => {
 		expect(SOLVER_IDS).toEqual([
 			"step1-facelet",
 			"step2-cubie",
@@ -21,14 +21,16 @@ describe("SOLVER_IDS", () => {
 			"step4-bigint",
 			"step5-wasm",
 			"step6-typedarray",
+			"step7-packed32",
+			"step8-bitops",
 		]);
 	});
 
 	it("step<番号>-<名前> の形で、番号は 1 からの連番", () => {
 		const numbers = SOLVER_IDS.map(
-			(id) => /^step(\d+)-[a-z]+(?:-[a-z]+)*$/.exec(id)?.[1],
+			(id) => /^step(\d+)-[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*$/.exec(id)?.[1],
 		);
-		expect(numbers).toEqual(["1", "2", "3", "4", "5", "6"]);
+		expect(numbers).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
 	});
 });
 
@@ -42,6 +44,8 @@ describe("契約の型", () => {
 			| "step4-bigint"
 			| "step5-wasm"
 			| "step6-typedarray"
+			| "step7-packed32"
+			| "step8-bitops"
 		>();
 	});
 

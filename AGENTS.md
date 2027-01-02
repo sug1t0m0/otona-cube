@@ -58,15 +58,16 @@ herdr agent list
 
 Phase 1 の目的はコードの量産ではない。Step ごとに変数を 1 つだけ変えて仮説を立て、ブラウザでの実測とプロファイリングを通じて、V8 と WebAssembly の内部挙動を検証することである。
 
-実験 Step（Step 1〜6）の先回り実装と、Issue の一括起票を禁止する。必ず 1 つずつ、次の 5 段階を終えてから次の Step に進む。
+実験 Step（Step 1〜8）の先回り実装と、Issue の一括起票を禁止する。必ず 1 つずつ、次の 5 段階を終えてから次の Step に進む。
 
 1. **事前仮説（着手前ゲート）**: コードを書く前に、基準の Step から変える変数（1 つだけ）と、メモリ確保・GC・実行時間の変化の予測を、合意して記録する。基準の Step は、[docs/experiments/README.md の 2.1](docs/experiments/README.md#21-step-の構成) で定める。
 2. **最小実装と等価性確認**: 共通契約を満たす実装を行い、回転結果と、種目 B（IDDFS）の訪問ノード数 `visitedNodes` が一致することをテストで確かめる。
    - Step 3 だけは、意図したビット破綻が再現することを確かめる。
-   - Step 4 と Step 5 は、64bit × 2 のビット単位の比較（Differential Testing）を含める。
+   - Step 4、Step 5、Step 7、Step 8 は、64bit × 2 のビット単位の比較（Differential Testing）を含める。
 3. **ブラウザ実測と証跡取得**: Benchmark Lab の画面とブラウザの DevTools で種目 A・種目 B を計測し、スクリーンショットなどの証跡を取る。
 4. **メカニズム解剖**: 実測値と仮説を照らし合わせ、ランタイム内部の挙動から理由を整理する。
 5. **考察記録と次への問い（クローズ前ゲート）**: `docs/experiments/` に、実測値、スクリーンショット、考察、「次の Step への問い」を記録して Issue をクローズする。次の Step の Issue は、この時点で初めて 1 つだけ起票する。
+   - 1 つの Issue で複数の Step を順に扱う場合も、Step は 1 つずつ進める。前の Step の実験記録を 5 章までコミットするまで、次の Step の事前仮説もコードも書かない。Issue は、最後の Step の記録を終えてからクローズする。
 
 記録の置き場所と計測条件は、[docs/experiments/README.md の 5 章](docs/experiments/README.md#5-実験サイクルと記録) に従う。
 
