@@ -10,6 +10,10 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# 解法用のバイナリだけに入れるコード（2-phase 解法）を有効にする。有効にしないビルドが、計測用である。
+[features]
+kociemba = []
+
 [dependencies]
 wasm-bindgen = "0.2.131"
 

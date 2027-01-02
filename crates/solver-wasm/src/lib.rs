@@ -3,6 +3,8 @@
 //! 公開する操作と、戻り値の詰め方は、ARCHITECTURE.md 3.7 に従う。
 
 pub mod engine;
+#[cfg(feature = "kociemba")]
+pub mod kociemba;
 pub mod moves;
 pub mod step5;
 #[cfg(test)]
@@ -43,5 +45,23 @@ pub fn solve(facelets: &str, max_depth: u32) -> Vec<u8> {
         SolveResult::NotFound => vec![0],
         SolveResult::Solved(solution) => [vec![1], solution].concat(),
         SolveResult::InvalidInput => vec![2],
+    }
+}
+
+/// 2-phase の準備。遷移表と下界表を作る。2 回目からは、何もしない。
+#[cfg(feature = "kociemba")]
+#[wasm_bindgen]
+pub fn prepare_kociemba() {
+    kociemba::prepare();
+}
+
+/// 2-phase 解法。表がまだなければ、先に作る。結果の種類の 1 バイト（1 = 解けた、2 = 入力が不正である）、
+/// 解の Move ID 列（1 手 1 バイト。解けたときだけ）の順に詰めて返す。
+#[cfg(feature = "kociemba")]
+#[wasm_bindgen]
+pub fn solve_kociemba(facelets: &str) -> Vec<u8> {
+    match kociemba::solve(facelets) {
+        Some(solution) => [vec![1], solution].concat(),
+        None => vec![2],
     }
 }

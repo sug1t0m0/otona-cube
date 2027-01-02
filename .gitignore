@@ -3,6 +3,7 @@ node_modules/
 dist/
 target/
 src/solvers/step5-wasm/pkg/
+src/solvers/step5-wasm/pkg-kociemba/
 *.tsbuildinfo
 
 # ローカル環境

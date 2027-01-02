@@ -6,6 +6,7 @@
 			"!!dist",
 			"!!target",
 			"!!src/solvers/step5-wasm/pkg",
+			"!!src/solvers/step5-wasm/pkg-kociemba",
 			"!!.claude",
 			"!**/*.md"
 		]
