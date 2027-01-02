@@ -13,6 +13,23 @@ it("registry に登録された対象ソルバーは、一括検証で問題が�
 	expect(await verifySolvers(SOLVERS)).toEqual([]);
 });
 
+// 登録から漏れたソルバーは、上の検証では見つからない。相互一致とビット単位比較に加わる顔ぶれを確かめる。
+it("相互一致を求める対象ソルバーは 5 つで、そのうち 2 つをビット単位で比べる", () => {
+	const targets = SOLVERS.filter((solver) => !isNegativeControl(solver));
+	expect(targets.map(({ id }) => id)).toEqual([
+		"step1-facelet",
+		"step2-cubie",
+		"step4-bigint",
+		"step5-wasm",
+		"step6-typedarray",
+	]);
+	expect(
+		targets
+			.filter(({ applyMovesToWords }) => applyMovesToWords !== undefined)
+			.map(({ id }) => id),
+	).toEqual(["step4-bigint", "step5-wasm"]);
+});
+
 describe("registry に登録された負の対照", () => {
 	it("step3-number-bug だけである", () => {
 		expect(SOLVERS.filter(isNegativeControl).map(({ id }) => id)).toEqual([
